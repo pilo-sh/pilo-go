@@ -41,7 +41,9 @@ type Account struct {
 	AvatarURL    *string `json:"avatarUrl"`
 	Locale       string  `json:"locale"`
 	// One of: GRANTED, WAITLIST.
-	Access    string    `json:"access"`
+	Access string `json:"access"`
+	// Whether two-factor authentication is on: every sign-in of the account then needs a second step.
+	TwoFactor bool      `json:"twoFactor"`
 	CreatedAt time.Time `json:"createdAt"`
 }
 
@@ -219,6 +221,15 @@ type NamedRef struct {
 type Inviter struct {
 	AccountID string  `json:"accountId"`
 	FirstName *string `json:"firstName"`
+}
+
+// LinkedProvider is a model of the runtime API.
+type LinkedProvider struct {
+	// Built-in provider name or OIDC provider id.
+	Provider string `json:"provider"`
+	// The address the provider gave for this identity, which may differ from the account’s; null when the identity was linked before Pilo kept it, until it signs in again.
+	Email    *string   `json:"email"`
+	LinkedAt time.Time `json:"linkedAt"`
 }
 
 // Member is a model of the runtime API.
@@ -436,6 +447,12 @@ type Purchase struct {
 	RefundedAt  *time.Time `json:"refundedAt"`
 }
 
+// RecoveryCodes is a model of the runtime API.
+type RecoveryCodes struct {
+	// Ten codes, each used once in place of a code of the authenticator application. Shown now only: Pilo keeps their hashes.
+	RecoveryCodes []string `json:"recoveryCodes"`
+}
+
 // Role is a model of the runtime API.
 type Role struct {
 	ID string `json:"id"`
@@ -454,6 +471,14 @@ type Role struct {
 type Session struct {
 	ID        string    `json:"id"`
 	ExpiresAt time.Time `json:"expiresAt"`
+}
+
+// SignInMethods is a model of the runtime API.
+type SignInMethods struct {
+	// Whether the account has a password.
+	Password bool `json:"password"`
+	// The provider identities linked to the account, oldest first.
+	Providers []LinkedProvider `json:"providers"`
 }
 
 // Subscription is a model of the runtime API.
@@ -485,6 +510,22 @@ type SubscriptionPendingChange struct {
 	Price       Price      `json:"price"`
 	Quantity    int64      `json:"quantity"`
 	EffectiveAt time.Time  `json:"effectiveAt"`
+}
+
+// TwoFactorAuthenticated is a model of the runtime API.
+type TwoFactorAuthenticated struct {
+	Session SessionToken `json:"session"`
+	Account Account      `json:"account"`
+	// How many recovery codes the account has left when one was just used; null when a code of the authenticator application was used.
+	RecoveryCodesRemaining *int64 `json:"recoveryCodesRemaining"`
+}
+
+// TwoFactorSetup is a model of the runtime API.
+type TwoFactorSetup struct {
+	// The secret to type into an authenticator application when it cannot read a QR code (base32). Shown now only.
+	Secret string `json:"secret"`
+	// The `otpauth://` URL an authenticator application reads: draw it as a QR code on your side. It holds the secret: never log it, never send it to a third party.
+	OtpauthURL string `json:"otpauthUrl"`
 }
 
 // AuthCheckEmailParams is the input of AuthService.CheckEmail.
@@ -547,6 +588,16 @@ type AuthCompletePasswordResetParams struct {
 	// Token taken from the reset link.
 	Token       string `json:"token"`
 	NewPassword string `json:"newPassword"`
+}
+
+// AuthCompleteTwoFactorParams is the input of AuthService.CompleteTwoFactor.
+type AuthCompleteTwoFactorParams struct {
+	// `details.pendingToken` of the `TWO_FACTOR_REQUIRED` answer of the sign-in. Never logged by Pilo.
+	PendingToken string `json:"pendingToken"`
+	// The 6-digit code the authenticator application shows now.
+	Code *string `json:"code,omitempty"`
+	// One of the account’s recovery codes, with or without its hyphen: spent by its use.
+	RecoveryCode *string `json:"recoveryCode,omitempty"`
 }
 
 // AuthListOAuthProvidersResponse is the answer of AuthService.ListOAuthProviders.
@@ -617,6 +668,64 @@ type AccountVerifyEmailChangeParams struct {
 type AccountDeleteParams struct {
 	// The password the person signs in with today.
 	CurrentPassword string `json:"currentPassword"`
+}
+
+// AccountStartProviderLinkParams is the input of AccountService.StartProviderLink.
+type AccountStartProviderLinkParams struct {
+	// The password the person signs in with today: required when the account has one, ignored otherwise.
+	CurrentPassword *string `json:"currentPassword,omitempty"`
+}
+
+// AccountStartProviderLinkResponse is the answer of AccountService.StartProviderLink.
+type AccountStartProviderLinkResponse struct {
+	// Provider authorization URL: redirect the browser there.
+	URL string `json:"url"`
+	// Bind it to the browser (e.g. in a cookie), check it on the callback and send it back.
+	State string `json:"state"`
+}
+
+// AccountCompleteProviderLinkParams is the input of AccountService.CompleteProviderLink.
+type AccountCompleteProviderLinkParams struct {
+	State string  `json:"state"`
+	Code  *string `json:"code,omitempty"`
+	// The `error` the provider put on the callback (e.g. `access_denied`).
+	Error *string `json:"error,omitempty"`
+	// Apple only: the `user` JSON posted on the first sign-in (carries the name).
+	User *string `json:"user,omitempty"`
+}
+
+// AccountUnlinkProviderParams is the input of AccountService.UnlinkProvider.
+type AccountUnlinkProviderParams struct {
+	// The password the person signs in with today: required when the account has one, ignored otherwise.
+	CurrentPassword *string `json:"currentPassword,omitempty"`
+}
+
+// AccountStartTwoFactorSetupParams is the input of AccountService.StartTwoFactorSetup.
+type AccountStartTwoFactorSetupParams struct {
+	// The password the person signs in with today.
+	CurrentPassword string `json:"currentPassword"`
+}
+
+// AccountEnableTwoFactorParams is the input of AccountService.EnableTwoFactor.
+type AccountEnableTwoFactorParams struct {
+	// The 6-digit code the authenticator application shows now.
+	Code string `json:"code"`
+}
+
+// AccountRegenerateRecoveryCodesParams is the input of AccountService.RegenerateRecoveryCodes.
+type AccountRegenerateRecoveryCodesParams struct {
+	// The password the person signs in with today.
+	CurrentPassword string `json:"currentPassword"`
+}
+
+// AccountDisableTwoFactorParams is the input of AccountService.DisableTwoFactor.
+type AccountDisableTwoFactorParams struct {
+	// The password the person signs in with today.
+	CurrentPassword string `json:"currentPassword"`
+	// The 6-digit code the authenticator application shows now.
+	Code *string `json:"code,omitempty"`
+	// One of the account’s recovery codes, with or without its hyphen: spent by its use.
+	RecoveryCode *string `json:"recoveryCode,omitempty"`
 }
 
 // EarlyAccessRequestParams is the input of EarlyAccessService.Request.
