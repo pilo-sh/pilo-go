@@ -46,7 +46,8 @@ func ExampleAuthService_StartOAuth() {
 	ctx := context.Background()
 	client, _ := pilo.NewClient("https://api.example.com", os.Getenv("PILO_API_KEY"))
 
-	started, err := client.Auth.StartOAuth(ctx, "github", pilo.AuthStartOAuthParams{Locale: pilo.Ptr("en")})
+	started, err := client.Auth.StartOAuth(ctx, "github", pilo.AuthStartOAuthParams{Locale: pilo.Ptr("en")},
+		pilo.WithClientIP("203.0.113.7"))
 	if err != nil {
 		panic(err)
 	}

@@ -63,9 +63,13 @@ func NewClient(baseURL, apiKey string, opts ...ClientOption) (*Client, error) {
 }
 
 type requestOptions struct {
-	sessionToken string
-	clientIP     string
-	requestID    string
+	sessionToken   string
+	clientIP       string
+	requestID      string
+	idempotencyKey string
+	limit          int
+	cursor         string
+	info           *ResponseInfo
 }
 
 // RequestOption accompanies one call.
@@ -83,11 +87,86 @@ func WithClientIP(ip string) RequestOption {
 	return func(o *requestOptions) { o.clientIP = ip }
 }
 
-// WithRequestID sends a correlation id of yours (x-request-id): Pilo returns it in its errors
-// and writes it in its logs. Letters, digits, ".", "_" and "-", 128 characters at most; anything
+// WithRequestID sends a correlation id of yours (x-request-id): Pilo returns it in its answers,
+// errors included (WithResponseInfo, Error.RequestID), and writes it in its logs. Letters, digits, ".", "_" and "-", 128 characters at most; anything
 // else is replaced by an id Pilo generates.
 func WithRequestID(id string) RequestOption {
 	return func(o *requestOptions) { o.requestID = id }
+}
+
+// WithLimit asks a list for pages of that many items, from 1 to 100. Pilo answers 100 by
+// default.
+func WithLimit(limit int) RequestOption {
+	return func(o *requestOptions) { o.limit = limit }
+}
+
+// WithCursor asks a list for the page after a cursor: the NextCursor of the previous page.
+func WithCursor(cursor string) RequestOption {
+	return func(o *requestOptions) { o.cursor = cursor }
+}
+
+// WithIdempotencyKey sends the idempotency key of a create that may be retried in the
+// Idempotency-Key header: the same as the field of the params that carries it (the ID of a usage
+// event, the IdempotencyKey of a credit reservation), which may then be left nil.
+func WithIdempotencyKey(key string) RequestOption {
+	return func(o *requestOptions) { o.idempotencyKey = key }
+}
+
+// ResponseInfo is what an answer of Pilo says beside its body.
+type ResponseInfo struct {
+	// Status is the HTTP status of the answer.
+	Status int
+	// RequestID correlates the request (x-request-id): yours when you sent one.
+	RequestID string
+}
+
+// Created reports whether a create that may be replayed did create (201) rather than answer a
+// previous call (200).
+func (r ResponseInfo) Created() bool {
+	return r.Status == http.StatusCreated
+}
+
+// WithResponseInfo fills info with the status and the request id of the answer, on success as
+// on an error answered by Pilo.
+//
+//	var info pilo.ResponseInfo
+//	event, err := client.Usage.ReportEvent(ctx, params, pilo.WithResponseInfo(&info))
+//	// info.RequestID; info.Created() is false when the event was already recorded
+func WithResponseInfo(info *ResponseInfo) RequestOption {
+	return func(o *requestOptions) { o.info = info }
+}
+
+// Page is a page of a list: every list answer of the API.
+type Page interface {
+	// NextCursor is the cursor of the next page, nil on the last page.
+	NextCursor() *string
+}
+
+// ForEachPage reads a list page after page: it calls list with the options of the next page
+// (none, then WithCursor) and each with the page it answered, until the last page or an error.
+//
+//	err := pilo.ForEachPage(func(page ...pilo.RequestOption) (*pilo.OrganizationsListMembersResponse, error) {
+//		return client.Organizations.ListMembers(ctx, organizationID, append(page, as)...)
+//	}, func(page *pilo.OrganizationsListMembersResponse) error {
+//		members = append(members, page.Items...)
+//		return nil
+//	})
+func ForEachPage[P Page](list func(page ...RequestOption) (P, error), each func(page P) error) error {
+	var options []RequestOption
+	for {
+		page, err := list(options...)
+		if err != nil {
+			return err
+		}
+		if err := each(page); err != nil {
+			return err
+		}
+		next := page.NextCursor()
+		if next == nil {
+			return nil
+		}
+		options = []RequestOption{WithCursor(*next)}
+	}
 }
 
 // Ptr returns a pointer to v: the optional fields of a request are pointers.

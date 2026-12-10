@@ -8,6 +8,57 @@ import (
 	"time"
 )
 
+// AccessRequest is a model of the runtime API.
+type AccessRequest struct {
+	ID             string    `json:"id"`
+	OrganizationID string    `json:"organizationId"`
+	Requester      Requester `json:"requester"`
+	Message        *string   `json:"message"`
+	// One of: pending, accepted, refused, cancelled.
+	Status string `json:"status"`
+	// Role given when accepted.
+	RoleID    *string    `json:"roleId"`
+	CreatedAt time.Time  `json:"createdAt"`
+	DecidedAt *time.Time `json:"decidedAt"`
+}
+
+// Requester is a model of the runtime API.
+type Requester struct {
+	AccountID string  `json:"accountId"`
+	Email     *string `json:"email"`
+	FirstName *string `json:"firstName"`
+	AvatarURL *string `json:"avatarUrl"`
+}
+
+// Account is a model of the runtime API.
+type Account struct {
+	ID            string `json:"id"`
+	Email         string `json:"email"`
+	EmailVerified bool   `json:"emailVerified"`
+	// The address a pending email change asks for, until its code is verified or the change is cancelled; null otherwise. The account signs in with `email` meanwhile.
+	PendingEmail *string `json:"pendingEmail"`
+	FirstName    string  `json:"firstName"`
+	AvatarURL    *string `json:"avatarUrl"`
+	Locale       string  `json:"locale"`
+	// One of: GRANTED, WAITLIST.
+	Access    string    `json:"access"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+// Allocation is a model of the runtime API.
+type Allocation struct {
+	ID     string `json:"id"`
+	Unit   string `json:"unit"`
+	Amount int64  `json:"amount"`
+	// One of: start, renewal, transition, purchase.
+	Reason         string     `json:"reason"`
+	PeriodStart    time.Time  `json:"periodStart"`
+	PeriodEnd      *time.Time `json:"periodEnd"`
+	ExpiresAt      *time.Time `json:"expiresAt"`
+	SubscriptionID *string    `json:"subscriptionId"`
+	PurchaseID     *string    `json:"purchaseId"`
+}
+
 // Authenticated is a model of the runtime API.
 type Authenticated struct {
 	Session SessionToken `json:"session"`
@@ -21,17 +72,81 @@ type SessionToken struct {
 	ExpiresAt time.Time `json:"expiresAt"`
 }
 
-// Account is a model of the runtime API.
-type Account struct {
-	ID            string  `json:"id"`
-	Email         string  `json:"email"`
-	EmailVerified bool    `json:"emailVerified"`
-	FirstName     string  `json:"firstName"`
-	AvatarURL     *string `json:"avatarUrl"`
-	Locale        string  `json:"locale"`
-	// One of: GRANTED, WAITLIST.
-	Access    string    `json:"access"`
+// BillingSubscription is a model of the runtime API.
+type BillingSubscription struct {
+	ID string `json:"id"`
+	// The catalog price billed now.
+	PriceID  *string `json:"priceId"`
+	Quantity *int64  `json:"quantity"`
+	// A change asked to the provider, until the provider applies it.
+	PendingChange *BillingSubscriptionPendingChange `json:"pendingChange"`
+	// TRIALING: in its free trial, rights granted, until the first period is paid. PAST_DUE: a renewal (or the first payment after a trial) failed, the provider retries and rights stay during grace.
+	// One of: TRIALING, ACTIVE, PAST_DUE, ENDED.
+	Status             string    `json:"status"`
+	CurrentPeriodStart time.Time `json:"currentPeriodStart"`
+	// End of the last period paid.
+	CurrentPeriodEnd  time.Time `json:"currentPeriodEnd"`
+	CancelAtPeriodEnd bool      `json:"cancelAtPeriodEnd"`
+	// One of: USER_CANCELLED, PAYMENT_FAILURE, PROVIDER_CANCELLED.
+	EndReason *string    `json:"endReason"`
+	EndedAt   *time.Time `json:"endedAt"`
+	// End of the free trial it started with; null: none.
+	TrialEndsAt *time.Time `json:"trialEndsAt"`
+	// The discount the subscription started with, kept through plan changes until it ends.
+	Discount  *BillingSubscriptionDiscount `json:"discount"`
+	CreatedAt time.Time                    `json:"createdAt"`
+}
+
+type BillingSubscriptionPendingChange struct {
+	PriceID  string `json:"priceId"`
+	Quantity int64  `json:"quantity"`
+	// One of: IMMEDIATE, NEXT_PERIOD.
+	Effective   string    `json:"effective"`
+	RequestedAt time.Time `json:"requestedAt"`
+}
+
+type BillingSubscriptionDiscount struct {
+	DiscountID string  `json:"discountId"`
+	PercentOff *int64  `json:"percentOff"`
+	AmountOff  *int64  `json:"amountOff"`
+	Currency   *string `json:"currency"`
+	// Periods starting from this date are billed in full; null: FOREVER.
+	EndsAt *time.Time `json:"endsAt"`
+	// Whether it applies to the current period.
+	Active bool `json:"active"`
+}
+
+// Checkout is a model of the runtime API.
+type Checkout struct {
+	ID             string `json:"id"`
+	OrganizationID string `json:"organizationId"`
+	// payment: a one-time price (a purchase); subscription: a recurring one.
+	// One of: payment, subscription.
+	Mode string `json:"mode"`
+	// PAID only once the provider confirmed the payment; the return page grants nothing.
+	// One of: PENDING, PAID, FAILED, EXPIRED.
+	Status string `json:"status"`
+	// The provider's payment page.
+	URL            *string `json:"url"`
+	ProductName    string  `json:"productName"`
+	CatalogPriceID string  `json:"catalogPriceId"`
+	Quantity       int64   `json:"quantity"`
+	// How often the subscription is billed; null for a one-time payment.
+	// One of: month, year.
+	Interval *string `json:"interval"`
+	// Every this many months or years (3 + month: quarterly); null for a one-time payment.
+	IntervalCount *int64 `json:"intervalCount"`
+	// Minor units, for the whole quantity, after the discount: what is charged.
+	Amount   int64  `json:"amount"`
+	Currency string `json:"currency"`
+	// The promotion code applied, as the admin wrote it; null without one.
+	PromotionCode *string `json:"promotionCode"`
+	// Minor units the discount took off this payment; 0 without one.
+	DiscountAmount int64 `json:"discountAmount"`
+	// Days of free trial the subscription starts with; null: none. Nothing is charged at the checkout then (amount 0): the card pays the first period when the trial ends.
+	TrialDays *int64    `json:"trialDays"`
 	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 // CodeSent is a model of the runtime API.
@@ -39,6 +154,83 @@ type CodeSent struct {
 	Email string `json:"email"`
 	// Seconds before another code can be requested.
 	RetryAfter int64 `json:"retryAfter"`
+}
+
+// CreditReservation is a model of the runtime API.
+type CreditReservation struct {
+	ID             string  `json:"id"`
+	OrganizationID string  `json:"organizationId"`
+	Source         string  `json:"source"`
+	IdempotencyKey string  `json:"idempotencyKey"`
+	Reference      *string `json:"reference"`
+	// One of: PENDING, SETTLED, RELEASED, EXPIRED.
+	Status string `json:"status"`
+	// Credits reserved.
+	Amount float64 `json:"amount"`
+	// Cost of the usage events attributed to the reservation.
+	Consumed float64 `json:"consumed"`
+	// What the reservation still holds of the reservable capacity.
+	Held      float64    `json:"held"`
+	ExpiresAt time.Time  `json:"expiresAt"`
+	CreatedAt time.Time  `json:"createdAt"`
+	ClosedAt  *time.Time `json:"closedAt"`
+}
+
+// EarlyAccessRequest is a model of the runtime API.
+type EarlyAccessRequest struct {
+	ID      string  `json:"id"`
+	Email   string  `json:"email"`
+	Profile *string `json:"profile"`
+	Locale  string  `json:"locale"`
+	// Personal referral code.
+	ReferralCode string `json:"referralCode"`
+	// Personal referral link built from the instance's template; null until configured.
+	ReferralURL    *string   `json:"referralUrl"`
+	ReferredByCode *string   `json:"referredByCode"`
+	Idea           *string   `json:"idea"`
+	Blocker        *string   `json:"blocker"`
+	CreatedAt      time.Time `json:"createdAt"`
+	UpdatedAt      time.Time `json:"updatedAt"`
+}
+
+// Invitation is a model of the runtime API.
+type Invitation struct {
+	ID string `json:"id"`
+	// A resource pointed at: its id and its display name.
+	Organization NamedRef `json:"organization"`
+	Email        string   `json:"email"`
+	// A resource pointed at: its id and its display name.
+	Role NamedRef `json:"role"`
+	// One of: pending, accepted, declined, revoked, expired.
+	Status      string     `json:"status"`
+	InvitedBy   Inviter    `json:"invitedBy"`
+	ExpiresAt   time.Time  `json:"expiresAt"`
+	RespondedAt *time.Time `json:"respondedAt"`
+	CreatedAt   time.Time  `json:"createdAt"`
+}
+
+// NamedRef is a model of the runtime API.
+type NamedRef struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// Inviter is a model of the runtime API.
+type Inviter struct {
+	AccountID string  `json:"accountId"`
+	FirstName *string `json:"firstName"`
+}
+
+// Member is a model of the runtime API.
+type Member struct {
+	ID        string  `json:"id"`
+	AccountID string  `json:"accountId"`
+	Email     *string `json:"email"`
+	FirstName *string `json:"firstName"`
+	AvatarURL *string `json:"avatarUrl"`
+	// A resource pointed at: its id and its display name.
+	Role     NamedRef  `json:"role"`
+	JoinedAt time.Time `json:"joinedAt"`
 }
 
 // OAuthProvider is a model of the runtime API.
@@ -67,99 +259,6 @@ type Organization struct {
 	Permissions []string `json:"permissions"`
 }
 
-// NamedRef is a model of the runtime API.
-type NamedRef struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-}
-
-// Member is a model of the runtime API.
-type Member struct {
-	ID        string    `json:"id"`
-	AccountID string    `json:"accountId"`
-	Email     *string   `json:"email"`
-	FirstName *string   `json:"firstName"`
-	AvatarURL *string   `json:"avatarUrl"`
-	Role      NamedRef  `json:"role"`
-	JoinedAt  time.Time `json:"joinedAt"`
-}
-
-// Role is a model of the runtime API.
-type Role struct {
-	ID string `json:"id"`
-	// Set for built-in roles.
-	// One of: owner, admin, member, editor, viewer.
-	Key  *string `json:"key"`
-	Name string  `json:"name"`
-	// One of: organization, project.
-	Scope       string    `json:"scope"`
-	Permissions []string  `json:"permissions"`
-	CreatedAt   time.Time `json:"createdAt"`
-	UpdatedAt   time.Time `json:"updatedAt"`
-}
-
-// Invitation is a model of the runtime API.
-type Invitation struct {
-	ID           string   `json:"id"`
-	Organization NamedRef `json:"organization"`
-	Email        string   `json:"email"`
-	Role         NamedRef `json:"role"`
-	// One of: pending, accepted, declined, revoked, expired.
-	Status      string     `json:"status"`
-	InvitedBy   Inviter    `json:"invitedBy"`
-	ExpiresAt   time.Time  `json:"expiresAt"`
-	RespondedAt *time.Time `json:"respondedAt"`
-	CreatedAt   time.Time  `json:"createdAt"`
-}
-
-// Inviter is a model of the runtime API.
-type Inviter struct {
-	AccountID string  `json:"accountId"`
-	FirstName *string `json:"firstName"`
-}
-
-// AccessRequest is a model of the runtime API.
-type AccessRequest struct {
-	ID             string    `json:"id"`
-	OrganizationID string    `json:"organizationId"`
-	Requester      Requester `json:"requester"`
-	Message        *string   `json:"message"`
-	// One of: pending, accepted, refused, cancelled.
-	Status string `json:"status"`
-	// Role given when accepted.
-	RoleID    *string    `json:"roleId"`
-	CreatedAt time.Time  `json:"createdAt"`
-	DecidedAt *time.Time `json:"decidedAt"`
-}
-
-// Requester is a model of the runtime API.
-type Requester struct {
-	AccountID string  `json:"accountId"`
-	Email     *string `json:"email"`
-	FirstName *string `json:"firstName"`
-	AvatarURL *string `json:"avatarUrl"`
-}
-
-// Project is a model of the runtime API.
-type Project struct {
-	ID           string          `json:"id"`
-	Organization OrganizationRef `json:"organization"`
-	Name         string          `json:"name"`
-	// One of: organization, restricted.
-	Visibility        string         `json:"visibility"`
-	ExternalReference *string        `json:"externalReference"`
-	Metadata          map[string]any `json:"metadata"`
-	CreatedBy         string         `json:"createdBy"`
-	CreatedAt         time.Time      `json:"createdAt"`
-	UpdatedAt         time.Time      `json:"updatedAt"`
-	// Pinned by the signed-in person.
-	Pinned bool `json:"pinned"`
-	// The signed-in person’s project role, when they are a project member.
-	Role *NamedRef `json:"role"`
-	// Effective permissions of the signed-in person on the project.
-	Permissions []string `json:"permissions"`
-}
-
 // OrganizationRef is a model of the runtime API.
 type OrganizationRef struct {
 	ID string `json:"id"`
@@ -167,46 +266,35 @@ type OrganizationRef struct {
 	Name *string `json:"name"`
 }
 
-// ProjectMember is a model of the runtime API.
-type ProjectMember struct {
-	ID        string   `json:"id"`
-	AccountID string   `json:"accountId"`
-	Email     *string  `json:"email"`
-	FirstName *string  `json:"firstName"`
-	AvatarURL *string  `json:"avatarUrl"`
-	Role      NamedRef `json:"role"`
-	// false for guests from outside the organization.
-	OrganizationMember bool      `json:"organizationMember"`
-	AddedAt            time.Time `json:"addedAt"`
+// PageInfo is a model of the runtime API.
+type PageInfo struct {
+	// Pass as `cursor` for the next page; null on the last page.
+	NextCursor *string `json:"nextCursor"`
 }
 
-// ProjectInvitation is a model of the runtime API.
-type ProjectInvitation struct {
-	ID           string          `json:"id"`
-	Project      NamedRef        `json:"project"`
-	Organization OrganizationRef `json:"organization"`
-	Email        string          `json:"email"`
-	Role         NamedRef        `json:"role"`
-	// One of: pending, accepted, declined, revoked, expired.
-	Status      string     `json:"status"`
-	InvitedBy   Inviter    `json:"invitedBy"`
-	ExpiresAt   time.Time  `json:"expiresAt"`
-	RespondedAt *time.Time `json:"respondedAt"`
-	CreatedAt   time.Time  `json:"createdAt"`
+// Period is a model of the runtime API.
+type Period struct {
+	Start time.Time `json:"start"`
+	End   time.Time `json:"end"`
 }
 
-// ProjectAccessRequest is a model of the runtime API.
-type ProjectAccessRequest struct {
-	ID        string    `json:"id"`
-	ProjectID string    `json:"projectId"`
-	Requester Requester `json:"requester"`
-	Message   *string   `json:"message"`
-	// One of: pending, accepted, refused, cancelled.
-	Status string `json:"status"`
-	// Project role given when accepted.
-	RoleID    *string    `json:"roleId"`
-	CreatedAt time.Time  `json:"createdAt"`
-	DecidedAt *time.Time `json:"decidedAt"`
+// Price is a model of the runtime API.
+type Price struct {
+	ID string `json:"id"`
+	// Market key; null for the default price.
+	Market *string `json:"market"`
+	// One of: recurring, one_time.
+	Type     string `json:"type"`
+	Amount   int64  `json:"amount"`
+	Currency string `json:"currency"`
+	// One of: month, year.
+	Interval      *string `json:"interval"`
+	IntervalCount int64   `json:"intervalCount"`
+	TrialDays     *int64  `json:"trialDays"`
+	Active        bool    `json:"active"`
+	// Your own key-value pairs, as you set them.
+	Metadata  map[string]string `json:"metadata"`
+	CreatedAt time.Time         `json:"createdAt"`
 }
 
 // Product is a model of the runtime API.
@@ -258,25 +346,6 @@ type ProductAllocation struct {
 	ExpirationDays *int64  `json:"expirationDays"`
 }
 
-// Price is a model of the runtime API.
-type Price struct {
-	ID string `json:"id"`
-	// Market key; null for the default price.
-	Market *string `json:"market"`
-	// One of: recurring, one_time.
-	Type     string `json:"type"`
-	Amount   int64  `json:"amount"`
-	Currency string `json:"currency"`
-	// One of: month, year.
-	Interval      *string `json:"interval"`
-	IntervalCount int64   `json:"intervalCount"`
-	TrialDays     *int64  `json:"trialDays"`
-	Active        bool    `json:"active"`
-	// Your own key-value pairs, as you set them.
-	Metadata  map[string]string `json:"metadata"`
-	CreatedAt time.Time         `json:"createdAt"`
-}
-
 // ProductRef is a model of the runtime API.
 type ProductRef struct {
 	Key  string `json:"key"`
@@ -285,124 +354,137 @@ type ProductRef struct {
 	Kind string `json:"kind"`
 }
 
-// Period is a model of the runtime API.
-type Period struct {
-	Start time.Time `json:"start"`
-	End   time.Time `json:"end"`
+// Project is a model of the runtime API.
+type Project struct {
+	ID           string          `json:"id"`
+	Organization OrganizationRef `json:"organization"`
+	Name         string          `json:"name"`
+	// One of: organization, restricted.
+	Visibility        string         `json:"visibility"`
+	ExternalReference *string        `json:"externalReference"`
+	Metadata          map[string]any `json:"metadata"`
+	CreatedBy         string         `json:"createdBy"`
+	CreatedAt         time.Time      `json:"createdAt"`
+	UpdatedAt         time.Time      `json:"updatedAt"`
+	// Pinned by the signed-in person.
+	Pinned bool `json:"pinned"`
+	// The signed-in person’s project role, when they are a project member.
+	Role *NamedRef `json:"role"`
+	// Effective permissions of the signed-in person on the project.
+	Permissions []string `json:"permissions"`
 }
 
-// CreditReservation is a model of the runtime API.
-type CreditReservation struct {
-	ID             string  `json:"id"`
-	OrganizationID string  `json:"organizationId"`
-	Source         string  `json:"source"`
-	IdempotencyKey string  `json:"idempotencyKey"`
-	Reference      *string `json:"reference"`
-	// One of: PENDING, SETTLED, RELEASED, EXPIRED.
+// ProjectAccessRequest is a model of the runtime API.
+type ProjectAccessRequest struct {
+	ID        string    `json:"id"`
+	ProjectID string    `json:"projectId"`
+	Requester Requester `json:"requester"`
+	Message   *string   `json:"message"`
+	// One of: pending, accepted, refused, cancelled.
 	Status string `json:"status"`
-	// Credits reserved.
-	Amount float64 `json:"amount"`
-	// Cost of the usage events attributed to the reservation.
-	Consumed float64 `json:"consumed"`
-	// What the reservation still holds of the reservable capacity.
-	Held      float64    `json:"held"`
-	ExpiresAt time.Time  `json:"expiresAt"`
+	// Project role given when accepted.
+	RoleID    *string    `json:"roleId"`
 	CreatedAt time.Time  `json:"createdAt"`
-	ClosedAt  *time.Time `json:"closedAt"`
+	DecidedAt *time.Time `json:"decidedAt"`
 }
 
-// Checkout is a model of the runtime API.
-type Checkout struct {
-	ID             string `json:"id"`
-	OrganizationID string `json:"organizationId"`
-	// payment: a one-time price (a purchase); subscription: a recurring one.
-	// One of: payment, subscription.
-	Mode string `json:"mode"`
-	// PAID only once the provider confirmed the payment; the return page grants nothing.
-	// One of: PENDING, PAID, FAILED, EXPIRED.
-	Status string `json:"status"`
-	// The provider's payment page.
-	URL            *string `json:"url"`
-	ProductName    string  `json:"productName"`
-	CatalogPriceID string  `json:"catalogPriceId"`
-	Quantity       int64   `json:"quantity"`
-	// How often the subscription is billed; null for a one-time payment.
-	// One of: month, year.
-	Interval *string `json:"interval"`
-	// Every this many months or years (3 + month: quarterly); null for a one-time payment.
-	IntervalCount *int64 `json:"intervalCount"`
-	// Minor units, for the whole quantity, after the discount: what is charged.
-	Amount   int64  `json:"amount"`
-	Currency string `json:"currency"`
-	// The promotion code applied, as the admin wrote it; null without one.
-	PromotionCode *string `json:"promotionCode"`
-	// Minor units the discount took off this payment; 0 without one.
-	DiscountAmount int64 `json:"discountAmount"`
-	// Days of free trial the subscription starts with; null: none. Nothing is charged at the checkout then (amount 0): the card pays the first period when the trial ends.
-	TrialDays *int64    `json:"trialDays"`
-	CreatedAt time.Time `json:"createdAt"`
-	UpdatedAt time.Time `json:"updatedAt"`
-}
-
-// BillingSubscription is a model of the runtime API.
-type BillingSubscription struct {
+// ProjectInvitation is a model of the runtime API.
+type ProjectInvitation struct {
 	ID string `json:"id"`
-	// The catalog price billed now.
-	PriceID  *string `json:"priceId"`
-	Quantity *int64  `json:"quantity"`
-	// A change asked to the provider, until the provider applies it.
-	PendingChange *BillingSubscriptionPendingChange `json:"pendingChange"`
-	// TRIALING: in its free trial, rights granted, until the first period is paid. PAST_DUE: a renewal (or the first payment after a trial) failed, the provider retries and rights stay during grace.
-	// One of: TRIALING, ACTIVE, PAST_DUE, ENDED.
-	Status             string    `json:"status"`
-	CurrentPeriodStart time.Time `json:"currentPeriodStart"`
-	// End of the last period paid.
-	CurrentPeriodEnd  time.Time `json:"currentPeriodEnd"`
-	CancelAtPeriodEnd bool      `json:"cancelAtPeriodEnd"`
-	// One of: USER_CANCELLED, PAYMENT_FAILURE, PROVIDER_CANCELLED.
-	EndReason *string    `json:"endReason"`
-	EndedAt   *time.Time `json:"endedAt"`
-	// End of the free trial it started with; null: none.
+	// A resource pointed at: its id and its display name.
+	Project      NamedRef        `json:"project"`
+	Organization OrganizationRef `json:"organization"`
+	Email        string          `json:"email"`
+	// A resource pointed at: its id and its display name.
+	Role NamedRef `json:"role"`
+	// One of: pending, accepted, declined, revoked, expired.
+	Status      string     `json:"status"`
+	InvitedBy   Inviter    `json:"invitedBy"`
+	ExpiresAt   time.Time  `json:"expiresAt"`
+	RespondedAt *time.Time `json:"respondedAt"`
+	CreatedAt   time.Time  `json:"createdAt"`
+}
+
+// ProjectMember is a model of the runtime API.
+type ProjectMember struct {
+	ID        string  `json:"id"`
+	AccountID string  `json:"accountId"`
+	Email     *string `json:"email"`
+	FirstName *string `json:"firstName"`
+	AvatarURL *string `json:"avatarUrl"`
+	// A resource pointed at: its id and its display name.
+	Role NamedRef `json:"role"`
+	// false for guests from outside the organization.
+	OrganizationMember bool      `json:"organizationMember"`
+	AddedAt            time.Time `json:"addedAt"`
+}
+
+// Purchase is a model of the runtime API.
+type Purchase struct {
+	ID             string     `json:"id"`
+	OrganizationID string     `json:"organizationId"`
+	Product        ProductRef `json:"product"`
+	Revision       int64      `json:"revision"`
+	Price          Price      `json:"price"`
+	Quantity       int64      `json:"quantity"`
+	// One of: completed, refunded.
+	Status string `json:"status"`
+	// BILLING: paid through the payment provider, whose refund ends it; AUTONOMOUS: granted by an admin, who refunds it from the console.
+	// One of: AUTONOMOUS, BILLING.
+	Management  string     `json:"management"`
+	PurchasedAt time.Time  `json:"purchasedAt"`
+	RefundedAt  *time.Time `json:"refundedAt"`
+}
+
+// Role is a model of the runtime API.
+type Role struct {
+	ID string `json:"id"`
+	// Set for built-in roles.
+	// One of: owner, admin, member, editor, viewer.
+	Key  *string `json:"key"`
+	Name string  `json:"name"`
+	// One of: organization, project.
+	Scope       string    `json:"scope"`
+	Permissions []string  `json:"permissions"`
+	CreatedAt   time.Time `json:"createdAt"`
+	UpdatedAt   time.Time `json:"updatedAt"`
+}
+
+// Session is a model of the runtime API.
+type Session struct {
+	ID        string    `json:"id"`
+	ExpiresAt time.Time `json:"expiresAt"`
+}
+
+// Subscription is a model of the runtime API.
+type Subscription struct {
+	ID             string     `json:"id"`
+	OrganizationID string     `json:"organizationId"`
+	Product        ProductRef `json:"product"`
+	Revision       int64      `json:"revision"`
+	Price          Price      `json:"price"`
+	Quantity       int64      `json:"quantity"`
+	// One of: active, canceled, ended.
+	Status string `json:"status"`
+	// AUTONOMOUS: renews by itself (admin, free); BILLING: a paid subscription, advanced and ended by billing only.
+	// One of: AUTONOMOUS, BILLING.
+	Management    string                     `json:"management"`
+	StartedAt     time.Time                  `json:"startedAt"`
+	CurrentPeriod Period                     `json:"currentPeriod"`
+	PendingChange *SubscriptionPendingChange `json:"pendingChange"`
+	CanceledAt    *time.Time                 `json:"canceledAt"`
+	EndsAt        *time.Time                 `json:"endsAt"`
+	// End of the free trial it started with (its first period); null: none.
 	TrialEndsAt *time.Time `json:"trialEndsAt"`
-	// The discount the subscription started with, kept through plan changes until it ends.
-	Discount  *BillingSubscriptionDiscount `json:"discount"`
-	CreatedAt time.Time                    `json:"createdAt"`
 }
 
-type BillingSubscriptionPendingChange struct {
-	PriceID  string `json:"priceId"`
-	Quantity int64  `json:"quantity"`
-	// One of: IMMEDIATE, NEXT_PERIOD.
-	Effective   string    `json:"effective"`
-	RequestedAt time.Time `json:"requestedAt"`
-}
-
-type BillingSubscriptionDiscount struct {
-	DiscountID string  `json:"discountId"`
-	PercentOff *int64  `json:"percentOff"`
-	AmountOff  *int64  `json:"amountOff"`
-	Currency   *string `json:"currency"`
-	// Periods starting from this date are billed in full; null: FOREVER.
-	EndsAt *time.Time `json:"endsAt"`
-	// Whether it applies to the current period.
-	Active bool `json:"active"`
-}
-
-// EarlyAccessRequest is a model of the runtime API.
-type EarlyAccessRequest struct {
-	ID      string  `json:"id"`
-	Email   string  `json:"email"`
-	Profile *string `json:"profile"`
-	Locale  string  `json:"locale"`
-	// Personal referral code.
-	ReferralCode string `json:"referralCode"`
-	// Personal referral link built from the instance's template; null until configured.
-	ReferralURL    *string   `json:"referralUrl"`
-	ReferredByCode *string   `json:"referredByCode"`
-	Idea           *string   `json:"idea"`
-	Blocker        *string   `json:"blocker"`
-	CreatedAt      time.Time `json:"createdAt"`
-	UpdatedAt      time.Time `json:"updatedAt"`
+// SubscriptionPendingChange is a model of the runtime API.
+type SubscriptionPendingChange struct {
+	Product     ProductRef `json:"product"`
+	Revision    int64      `json:"revision"`
+	Price       Price      `json:"price"`
+	Quantity    int64      `json:"quantity"`
+	EffectiveAt time.Time  `json:"effectiveAt"`
 }
 
 // AuthCheckEmailParams is the input of AuthService.CheckEmail.
@@ -443,17 +525,6 @@ type AuthSignInParams struct {
 	Password string `json:"password"`
 }
 
-// AuthGetSessionResponse is the answer of AuthService.GetSession.
-type AuthGetSessionResponse struct {
-	Session AuthGetSessionResponseSession `json:"session"`
-	Account Account                       `json:"account"`
-}
-
-type AuthGetSessionResponseSession struct {
-	ID        string    `json:"id"`
-	ExpiresAt time.Time `json:"expiresAt"`
-}
-
 // AuthRequestPasswordResetParams is the input of AuthService.RequestPasswordReset.
 type AuthRequestPasswordResetParams struct {
 	Email string `json:"email"`
@@ -480,7 +551,8 @@ type AuthCompletePasswordResetParams struct {
 
 // AuthListOAuthProvidersResponse is the answer of AuthService.ListOAuthProviders.
 type AuthListOAuthProvidersResponse struct {
-	Items []OAuthProvider `json:"items"`
+	Items    []OAuthProvider `json:"items"`
+	PageInfo PageInfo        `json:"pageInfo"`
 }
 
 // AuthStartOAuthParams is the input of AuthService.StartOAuth.
@@ -507,6 +579,12 @@ type AuthCompleteOAuthParams struct {
 	User *string `json:"user,omitempty"`
 }
 
+// AuthGetSessionResponse is the answer of AuthService.GetSession.
+type AuthGetSessionResponse struct {
+	Session Session `json:"session"`
+	Account Account `json:"account"`
+}
+
 // AccountUpdateParams is the input of AccountService.Update.
 type AccountUpdateParams struct {
 	FirstName *string `json:"firstName,omitempty"`
@@ -515,9 +593,71 @@ type AccountUpdateParams struct {
 	Locale    *string           `json:"locale,omitempty"`
 }
 
+// AccountChangePasswordParams is the input of AccountService.ChangePassword.
+type AccountChangePasswordParams struct {
+	// The password the person signs in with today.
+	CurrentPassword string `json:"currentPassword"`
+	NewPassword     string `json:"newPassword"`
+}
+
+// AccountStartEmailChangeParams is the input of AccountService.StartEmailChange.
+type AccountStartEmailChangeParams struct {
+	// The new address.
+	Email string `json:"email"`
+	// The password the person signs in with today.
+	CurrentPassword string `json:"currentPassword"`
+}
+
+// AccountVerifyEmailChangeParams is the input of AccountService.VerifyEmailChange.
+type AccountVerifyEmailChangeParams struct {
+	Code string `json:"code"`
+}
+
+// AccountDeleteParams is the input of AccountService.Delete.
+type AccountDeleteParams struct {
+	// The password the person signs in with today.
+	CurrentPassword string `json:"currentPassword"`
+}
+
+// EarlyAccessRequestParams is the input of EarlyAccessService.Request.
+type EarlyAccessRequestParams struct {
+	Email string `json:"email"`
+	// Code of the instance's profile whitelist.
+	Profile *string `json:"profile,omitempty"`
+	// Language of the landing page.
+	Locale string `json:"locale"`
+	// Referral code of the link the visitor came from.
+	ReferredByCode *string `json:"referredByCode,omitempty"`
+}
+
+// EarlyAccessDescribeParams is the input of EarlyAccessService.Describe.
+type EarlyAccessDescribeParams struct {
+	// The idea told in the landing chat.
+	Idea *string `json:"idea,omitempty"`
+	// What blocks the person.
+	Blocker *string `json:"blocker,omitempty"`
+}
+
+// ContactSendParams is the input of ContactService.Send.
+type ContactSendParams struct {
+	// Optional; a blank name counts as absent.
+	Name  *string `json:"name,omitempty"`
+	Email string  `json:"email"`
+	// Code of the instance's topic whitelist.
+	Topic   string `json:"topic"`
+	Message string `json:"message"`
+}
+
+// ContactSendResponse is the answer of ContactService.Send.
+type ContactSendResponse struct {
+	ID        string    `json:"id"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
 // OrganizationsListResponse is the answer of OrganizationsService.List.
 type OrganizationsListResponse struct {
-	Items []Organization `json:"items"`
+	Items    []Organization `json:"items"`
+	PageInfo PageInfo       `json:"pageInfo"`
 }
 
 // OrganizationsCreateParams is the input of OrganizationsService.Create.
@@ -541,7 +681,8 @@ type OrganizationsConvertToTeamParams struct {
 
 // OrganizationsListMembersResponse is the answer of OrganizationsService.ListMembers.
 type OrganizationsListMembersResponse struct {
-	Items []Member `json:"items"`
+	Items    []Member `json:"items"`
+	PageInfo PageInfo `json:"pageInfo"`
 }
 
 // OrganizationsChangeMemberRoleParams is the input of OrganizationsService.ChangeMemberRole.
@@ -552,12 +693,14 @@ type OrganizationsChangeMemberRoleParams struct {
 
 // OrganizationsListRolesResponse is the answer of OrganizationsService.ListRoles.
 type OrganizationsListRolesResponse struct {
-	Items []Role `json:"items"`
+	Items    []Role   `json:"items"`
+	PageInfo PageInfo `json:"pageInfo"`
 }
 
 // OrganizationsListInvitationsResponse is the answer of OrganizationsService.ListInvitations.
 type OrganizationsListInvitationsResponse struct {
-	Items []Invitation `json:"items"`
+	Items    []Invitation `json:"items"`
+	PageInfo PageInfo     `json:"pageInfo"`
 }
 
 // OrganizationsInviteParams is the input of OrganizationsService.Invite.
@@ -569,7 +712,8 @@ type OrganizationsInviteParams struct {
 
 // OrganizationsListAccessRequestsResponse is the answer of OrganizationsService.ListAccessRequests.
 type OrganizationsListAccessRequestsResponse struct {
-	Items []AccessRequest `json:"items"`
+	Items    []AccessRequest `json:"items"`
+	PageInfo PageInfo        `json:"pageInfo"`
 }
 
 // OrganizationsRequestAccessParams is the input of OrganizationsService.RequestAccess.
@@ -586,7 +730,8 @@ type OrganizationsAcceptAccessRequestParams struct {
 
 // InvitationsListResponse is the answer of InvitationsService.List.
 type InvitationsListResponse struct {
-	Items []Invitation `json:"items"`
+	Items    []Invitation `json:"items"`
+	PageInfo PageInfo     `json:"pageInfo"`
 }
 
 // InvitationsInspectParams is the input of InvitationsService.Inspect.
@@ -621,26 +766,30 @@ type DirectoryGetOrganizationResponse struct {
 
 // DirectoryListMembersResponse is the answer of DirectoryService.ListMembers.
 type DirectoryListMembersResponse struct {
-	Items []Member `json:"items"`
+	Items    []Member `json:"items"`
+	PageInfo PageInfo `json:"pageInfo"`
 }
 
 // DirectoryListInvitationsResponse is the answer of DirectoryService.ListInvitations.
 type DirectoryListInvitationsResponse struct {
-	Items []Invitation `json:"items"`
+	Items    []Invitation `json:"items"`
+	PageInfo PageInfo     `json:"pageInfo"`
 }
 
 // DirectoryListAccountOrganizationsResponse is the answer of DirectoryService.ListAccountOrganizations.
 type DirectoryListAccountOrganizationsResponse struct {
 	// Organizations not deleted, oldest membership first.
-	Items []DirectoryListAccountOrganizationsResponseItem `json:"items"`
+	Items    []DirectoryListAccountOrganizationsResponseItem `json:"items"`
+	PageInfo PageInfo                                        `json:"pageInfo"`
 }
 
 type DirectoryListAccountOrganizationsResponseItem struct {
 	Organization DirectoryListAccountOrganizationsResponseItemOrganization `json:"organization"`
 	// The account’s membership, as the `member.*` events name it.
-	MembershipID string    `json:"membershipId"`
-	Role         NamedRef  `json:"role"`
-	JoinedAt     time.Time `json:"joinedAt"`
+	MembershipID string `json:"membershipId"`
+	// A resource pointed at: its id and its display name.
+	Role     NamedRef  `json:"role"`
+	JoinedAt time.Time `json:"joinedAt"`
 }
 
 type DirectoryListAccountOrganizationsResponseItemOrganization struct {
@@ -653,7 +802,8 @@ type DirectoryListAccountOrganizationsResponseItemOrganization struct {
 
 // ProjectsListResponse is the answer of ProjectsService.List.
 type ProjectsListResponse struct {
-	Items []Project `json:"items"`
+	Items    []Project `json:"items"`
+	PageInfo PageInfo  `json:"pageInfo"`
 }
 
 // ProjectsCreateParams is the input of ProjectsService.Create.
@@ -670,7 +820,8 @@ type ProjectsCreateParams struct {
 
 // ProjectsListSharedResponse is the answer of ProjectsService.ListShared.
 type ProjectsListSharedResponse struct {
-	Items []Project `json:"items"`
+	Items    []Project `json:"items"`
+	PageInfo PageInfo  `json:"pageInfo"`
 }
 
 // ProjectsUpdateParams is the input of ProjectsService.Update.
@@ -687,7 +838,8 @@ type ProjectsUpdateParams struct {
 
 // ProjectsListMembersResponse is the answer of ProjectsService.ListMembers.
 type ProjectsListMembersResponse struct {
-	Items []ProjectMember `json:"items"`
+	Items    []ProjectMember `json:"items"`
+	PageInfo PageInfo        `json:"pageInfo"`
 }
 
 // ProjectsAddMemberParams is the input of ProjectsService.AddMember.
@@ -706,7 +858,8 @@ type ProjectsChangeMemberRoleParams struct {
 
 // ProjectsListInvitationsResponse is the answer of ProjectsService.ListInvitations.
 type ProjectsListInvitationsResponse struct {
-	Items []ProjectInvitation `json:"items"`
+	Items    []ProjectInvitation `json:"items"`
+	PageInfo PageInfo            `json:"pageInfo"`
 }
 
 // ProjectsInviteParams is the input of ProjectsService.Invite.
@@ -718,7 +871,8 @@ type ProjectsInviteParams struct {
 
 // ProjectsListAccessRequestsResponse is the answer of ProjectsService.ListAccessRequests.
 type ProjectsListAccessRequestsResponse struct {
-	Items []ProjectAccessRequest `json:"items"`
+	Items    []ProjectAccessRequest `json:"items"`
+	PageInfo PageInfo               `json:"pageInfo"`
 }
 
 // ProjectsRequestAccessParams is the input of ProjectsService.RequestAccess.
@@ -735,7 +889,8 @@ type ProjectsAcceptAccessRequestParams struct {
 
 // ProjectInvitationsListResponse is the answer of ProjectInvitationsService.List.
 type ProjectInvitationsListResponse struct {
-	Items []ProjectInvitation `json:"items"`
+	Items    []ProjectInvitation `json:"items"`
+	PageInfo PageInfo            `json:"pageInfo"`
 }
 
 // ProjectInvitationsInspectParams is the input of ProjectInvitationsService.Inspect.
@@ -758,7 +913,8 @@ type ProjectInvitationsDeclineParams struct {
 
 // CatalogListProductsResponse is the answer of CatalogService.ListProducts.
 type CatalogListProductsResponse struct {
-	Items []Product `json:"items"`
+	Items    []Product `json:"items"`
+	PageInfo PageInfo  `json:"pageInfo"`
 }
 
 // CommerceGetEntitlementsResponse is the answer of CommerceService.GetEntitlements.
@@ -778,180 +934,30 @@ type CommerceGetEntitlementsResponsePrimaryProduct struct {
 
 // CommerceListSubscriptionsResponse is the answer of CommerceService.ListSubscriptions.
 type CommerceListSubscriptionsResponse struct {
-	Items []CommerceListSubscriptionsResponseItem `json:"items"`
-}
-
-type CommerceListSubscriptionsResponseItem struct {
-	ID             string     `json:"id"`
-	OrganizationID string     `json:"organizationId"`
-	Product        ProductRef `json:"product"`
-	Revision       int64      `json:"revision"`
-	Price          Price      `json:"price"`
-	Quantity       int64      `json:"quantity"`
-	// One of: active, canceled, ended.
-	Status string `json:"status"`
-	// AUTONOMOUS: renews by itself (admin, free); BILLING: a paid subscription, advanced and ended by billing only.
-	// One of: AUTONOMOUS, BILLING.
-	Management    string                                              `json:"management"`
-	StartedAt     time.Time                                           `json:"startedAt"`
-	CurrentPeriod Period                                              `json:"currentPeriod"`
-	PendingChange *CommerceListSubscriptionsResponseItemPendingChange `json:"pendingChange"`
-	CanceledAt    *time.Time                                          `json:"canceledAt"`
-	EndsAt        *time.Time                                          `json:"endsAt"`
-	// End of the free trial it started with (its first period); null: none.
-	TrialEndsAt *time.Time `json:"trialEndsAt"`
-}
-
-type CommerceListSubscriptionsResponseItemPendingChange struct {
-	Product     ProductRef `json:"product"`
-	Revision    int64      `json:"revision"`
-	Price       Price      `json:"price"`
-	Quantity    int64      `json:"quantity"`
-	EffectiveAt time.Time  `json:"effectiveAt"`
+	Items    []Subscription `json:"items"`
+	PageInfo PageInfo       `json:"pageInfo"`
 }
 
 // CommerceListPurchasesResponse is the answer of CommerceService.ListPurchases.
 type CommerceListPurchasesResponse struct {
-	Items []CommerceListPurchasesResponseItem `json:"items"`
-}
-
-type CommerceListPurchasesResponseItem struct {
-	ID             string     `json:"id"`
-	OrganizationID string     `json:"organizationId"`
-	Product        ProductRef `json:"product"`
-	Revision       int64      `json:"revision"`
-	Price          Price      `json:"price"`
-	Quantity       int64      `json:"quantity"`
-	// One of: completed, refunded.
-	Status string `json:"status"`
-	// BILLING: paid through the payment provider, whose refund ends it; AUTONOMOUS: granted by the console or the API, refunded with the admin API.
-	// One of: AUTONOMOUS, BILLING.
-	Management  string     `json:"management"`
-	PurchasedAt time.Time  `json:"purchasedAt"`
-	RefundedAt  *time.Time `json:"refundedAt"`
+	Items    []Purchase `json:"items"`
+	PageInfo PageInfo   `json:"pageInfo"`
 }
 
 // CommerceListAllocationsResponse is the answer of CommerceService.ListAllocations.
 type CommerceListAllocationsResponse struct {
 	// Allocations in force now.
-	Items []CommerceListAllocationsResponseItem `json:"items"`
-}
-
-type CommerceListAllocationsResponseItem struct {
-	ID     string `json:"id"`
-	Unit   string `json:"unit"`
-	Amount int64  `json:"amount"`
-	// One of: start, renewal, transition, purchase.
-	Reason         string     `json:"reason"`
-	PeriodStart    time.Time  `json:"periodStart"`
-	PeriodEnd      *time.Time `json:"periodEnd"`
-	ExpiresAt      *time.Time `json:"expiresAt"`
-	SubscriptionID *string    `json:"subscriptionId"`
-	PurchaseID     *string    `json:"purchaseId"`
-}
-
-// BillingCreateCheckoutParams is the input of BillingService.CreateCheckout.
-type BillingCreateCheckoutParams struct {
-	// A catalog price: Pilo resolves the product, its revision, the provider price and the amount. Or checkoutLink.
-	PriceID *string `json:"priceId,omitempty"`
-	// A checkout link's token, in place of priceId: its price, its quantity, its promotion code and its return addresses apply. 404 CHECKOUT_LINK_NOT_FOUND; 422 CHECKOUT_LINK_UNUSABLE with details.reason ARCHIVED or EXPIRED.
-	CheckoutLink *string `json:"checkoutLink,omitempty"`
-	// Replaces a link's quantity; 1 when left out without a link.
-	Quantity *int64 `json:"quantity,omitempty"`
-	// A code the buyer typed, compared without case; it replaces a link's code. Refused with 422 PROMOTION_CODE_INVALID and the reason in details.reason.
-	PromotionCode *string `json:"promotionCode,omitempty"`
-}
-
-// BillingListSubscriptionsResponse is the answer of BillingService.ListSubscriptions.
-type BillingListSubscriptionsResponse struct {
-	Items []BillingSubscription `json:"items"`
-}
-
-// BillingChangeSubscriptionParams is the input of BillingService.ChangeSubscription.
-type BillingChangeSubscriptionParams struct {
-	// A recurring catalog price of the same product, or of a product of the same SINGLE group.
-	PriceID string `json:"priceId"`
-	// Unchanged when left out.
-	Quantity *int64 `json:"quantity,omitempty"`
-	// IMMEDIATE: prorated and invoiced now, applied once that invoice is paid. NEXT_PERIOD: at the renewal. Defaults to the catalog policy (upgradeTiming / downgradeTiming).
-	// One of: IMMEDIATE, NEXT_PERIOD.
-	Effective *string `json:"effective,omitempty"`
-}
-
-// BillingCancelSubscriptionParams is the input of BillingService.CancelSubscription.
-type BillingCancelSubscriptionParams struct {
-	// true: rights stay until the end of the paid period; false: ends as soon as the provider confirms. Defaults to the instance cancellation timing.
-	AtPeriodEnd *bool `json:"atPeriodEnd,omitempty"`
-}
-
-// BillingOpenPortalResponse is the answer of BillingService.OpenPortal.
-type BillingOpenPortalResponse struct {
-	// A short-lived session of the provider's customer portal: payment methods, invoices, billing details, cancellation. Plan changes go through Pilo.
-	URL string `json:"url"`
-}
-
-// BillingGetCheckoutLinkResponse is the answer of BillingService.GetCheckoutLink.
-type BillingGetCheckoutLinkResponse struct {
-	Token string `json:"token"`
-	// Whether a checkout may start from it now.
-	Usable bool `json:"usable"`
-	// Why it may not: ARCHIVED, EXPIRED, NOT_SELLABLE (the product or the price is inactive or gone) or PROMOTION_CODE_INVALID (see promotionCodeReason).
-	// One of: ARCHIVED, EXPIRED, NOT_SELLABLE, PROMOTION_CODE_INVALID.
-	Reason *string `json:"reason"`
-	// One of: NOT_FOUND, ARCHIVED, EXPIRED, LIMIT_REACHED, PRODUCT_NOT_ELIGIBLE, CURRENCY_MISMATCH, ZERO_AMOUNT, TRIAL_CONFLICT.
-	PromotionCodeReason *string                                `json:"promotionCodeReason"`
-	Product             *BillingGetCheckoutLinkResponseProduct `json:"product"`
-	Price               *BillingGetCheckoutLinkResponsePrice   `json:"price"`
-	Quantity            int64                                  `json:"quantity"`
-	// Applied in advance.
-	PromotionCode *string                                 `json:"promotionCode"`
-	Discount      *BillingGetCheckoutLinkResponseDiscount `json:"discount"`
-	// Minor units, for the quantity.
-	Subtotal *int64 `json:"subtotal"`
-	// Off the first payment; 0 when the code is refused.
-	DiscountAmount int64 `json:"discountAmount"`
-	// What the first payment would charge.
-	Total *int64 `json:"total"`
-}
-
-type BillingGetCheckoutLinkResponseProduct struct {
-	ID string `json:"id"`
-	// Read GET /v1/catalog/products/{key} for its translated description.
-	Key string `json:"key"`
-}
-
-type BillingGetCheckoutLinkResponsePrice struct {
-	ID string `json:"id"`
-	// One of: recurring, one_time.
-	Type string `json:"type"`
-	// Minor units, for one unit.
-	Amount   int64  `json:"amount"`
-	Currency string `json:"currency"`
-	// One of: month, year.
-	Interval      *string `json:"interval"`
-	IntervalCount int64   `json:"intervalCount"`
-	// Days of free trial; null: none. An organization that already had this product starts paid.
-	TrialDays *int64 `json:"trialDays"`
-	// Its market key; null: the default price.
-	Market *string `json:"market"`
-}
-
-type BillingGetCheckoutLinkResponseDiscount struct {
-	PercentOff *int64  `json:"percentOff"`
-	AmountOff  *int64  `json:"amountOff"`
-	Currency   *string `json:"currency"`
-	// One of: ONCE, REPEATING, FOREVER.
-	Duration       string `json:"duration"`
-	DurationMonths *int64 `json:"durationMonths"`
+	Items    []Allocation `json:"items"`
+	PageInfo PageInfo     `json:"pageInfo"`
 }
 
 // UsageReportEventParams is the input of UsageService.ReportEvent.
 type UsageReportEventParams struct {
 	// Deprecated: the source is the one the API key is linked to. When sent, it must be that source.
 	Source *string `json:"source,omitempty"`
-	// Idempotency key chosen by the source, unique across the whole source (every organization).
-	ID             string `json:"id"`
-	OrganizationID string `json:"organizationId"`
+	// Idempotency key chosen by the source, unique across the whole source (every organization). Required here or in the `Idempotency-Key` header; equal when both are sent.
+	ID             *string `json:"id,omitempty"`
+	OrganizationID string  `json:"organizationId"`
 	// For reporting.
 	ProjectID  *Nullable[string]            `json:"projectId,omitempty"`
 	OccurredAt time.Time                    `json:"occurredAt"`
@@ -1033,8 +1039,9 @@ type UsageGetCreditsResponseIncludedItem struct {
 // UsageGetUsageResponse is the answer of UsageService.GetUsage.
 type UsageGetUsageResponse struct {
 	// One of: day, meter, project.
-	GroupBy string                      `json:"groupBy"`
-	Items   []UsageGetUsageResponseItem `json:"items"`
+	GroupBy  string                      `json:"groupBy"`
+	Items    []UsageGetUsageResponseItem `json:"items"`
+	PageInfo PageInfo                    `json:"pageInfo"`
 }
 
 type UsageGetUsageResponseItem struct {
@@ -1049,47 +1056,218 @@ type UsageGetUsageResponseItem struct {
 type UsageReserveCreditsParams struct {
 	// Credits to engage, 6 decimals at most. Pilo does not estimate it.
 	Amount float64 `json:"amount"`
-	// Unique across the source: a retry with the same content returns the same reservation.
-	IdempotencyKey string `json:"idempotencyKey"`
+	// Unique across the source: a retry with the same content returns the same reservation. Required here or in the `Idempotency-Key` header; equal when both are sent.
+	IdempotencyKey *string `json:"idempotencyKey,omitempty"`
 	// Free reference of the operation, not interpreted.
 	Reference *Nullable[string] `json:"reference,omitempty"`
 	// Defaults to the instance default; at most the instance maximum ahead.
 	ExpiresAt *Nullable[time.Time] `json:"expiresAt,omitempty"`
 }
 
-// EarlyAccessRequestParams is the input of EarlyAccessService.Request.
-type EarlyAccessRequestParams struct {
-	Email string `json:"email"`
-	// Code of the instance's profile whitelist.
-	Profile *string `json:"profile,omitempty"`
-	// Language of the landing page.
-	Locale string `json:"locale"`
-	// Referral code of the link the visitor came from.
-	ReferredByCode *string `json:"referredByCode,omitempty"`
+// BillingCreateCheckoutParams is the input of BillingService.CreateCheckout.
+type BillingCreateCheckoutParams struct {
+	// A catalog price: Pilo resolves the product, its revision, the provider price and the amount. Or checkoutLink.
+	PriceID *string `json:"priceId,omitempty"`
+	// A checkout link's token, in place of priceId: its price, its quantity, its promotion code and its return addresses apply. 404 CHECKOUT_LINK_NOT_FOUND; 422 CHECKOUT_LINK_UNUSABLE with details.reason ARCHIVED or EXPIRED.
+	CheckoutLink *string `json:"checkoutLink,omitempty"`
+	// Replaces a link's quantity; 1 when left out without a link.
+	Quantity *int64 `json:"quantity,omitempty"`
+	// A code the buyer typed, compared without case; it replaces a link's code. Refused with 422 PROMOTION_CODE_INVALID and the reason in details.reason.
+	PromotionCode *string `json:"promotionCode,omitempty"`
 }
 
-// EarlyAccessDescribeParams is the input of EarlyAccessService.Describe.
-type EarlyAccessDescribeParams struct {
-	// The idea told in the landing chat.
-	Idea *string `json:"idea,omitempty"`
-	// What blocks the person.
-	Blocker *string `json:"blocker,omitempty"`
+// BillingListSubscriptionsResponse is the answer of BillingService.ListSubscriptions.
+type BillingListSubscriptionsResponse struct {
+	Items    []BillingSubscription `json:"items"`
+	PageInfo PageInfo              `json:"pageInfo"`
 }
 
-// ContactSendParams is the input of ContactService.Send.
-type ContactSendParams struct {
-	// Optional; a blank name counts as absent.
-	Name  *string `json:"name,omitempty"`
-	Email string  `json:"email"`
-	// Code of the instance's topic whitelist.
-	Topic   string `json:"topic"`
-	Message string `json:"message"`
+// BillingChangeSubscriptionParams is the input of BillingService.ChangeSubscription.
+type BillingChangeSubscriptionParams struct {
+	// A recurring catalog price of the same product, or of a product of the same SINGLE group.
+	PriceID string `json:"priceId"`
+	// Unchanged when left out.
+	Quantity *int64 `json:"quantity,omitempty"`
+	// IMMEDIATE: prorated and invoiced now, applied once that invoice is paid. NEXT_PERIOD: at the renewal. Defaults to the catalog policy (upgradeTiming / downgradeTiming).
+	// One of: IMMEDIATE, NEXT_PERIOD.
+	Effective *string `json:"effective,omitempty"`
 }
 
-// ContactSendResponse is the answer of ContactService.Send.
-type ContactSendResponse struct {
-	ID        string    `json:"id"`
-	CreatedAt time.Time `json:"createdAt"`
+// BillingCancelSubscriptionParams is the input of BillingService.CancelSubscription.
+type BillingCancelSubscriptionParams struct {
+	// true: rights stay until the end of the paid period; false: ends as soon as the provider confirms. Defaults to the instance cancellation timing.
+	AtPeriodEnd *bool `json:"atPeriodEnd,omitempty"`
+}
+
+// BillingOpenPortalResponse is the answer of BillingService.OpenPortal.
+type BillingOpenPortalResponse struct {
+	// A short-lived session of the provider's customer portal: payment methods, invoices, billing details, cancellation. Plan changes go through Pilo.
+	URL string `json:"url"`
+}
+
+// BillingGetCheckoutLinkResponse is the answer of BillingService.GetCheckoutLink.
+type BillingGetCheckoutLinkResponse struct {
+	Token string `json:"token"`
+	// Whether a checkout may start from it now.
+	Usable bool `json:"usable"`
+	// Why it may not: ARCHIVED, EXPIRED, NOT_SELLABLE (the product or the price is inactive or gone) or PROMOTION_CODE_INVALID (see promotionCodeReason).
+	// One of: ARCHIVED, EXPIRED, NOT_SELLABLE, PROMOTION_CODE_INVALID.
+	Reason *string `json:"reason"`
+	// One of: NOT_FOUND, ARCHIVED, EXPIRED, LIMIT_REACHED, PRODUCT_NOT_ELIGIBLE, CURRENCY_MISMATCH, ZERO_AMOUNT, TRIAL_CONFLICT.
+	PromotionCodeReason *string                                `json:"promotionCodeReason"`
+	Product             *BillingGetCheckoutLinkResponseProduct `json:"product"`
+	Price               *BillingGetCheckoutLinkResponsePrice   `json:"price"`
+	Quantity            int64                                  `json:"quantity"`
+	// Applied in advance.
+	PromotionCode *string                                 `json:"promotionCode"`
+	Discount      *BillingGetCheckoutLinkResponseDiscount `json:"discount"`
+	// Minor units, for the quantity.
+	Subtotal *int64 `json:"subtotal"`
+	// Off the first payment; 0 when the code is refused.
+	DiscountAmount int64 `json:"discountAmount"`
+	// What the first payment would charge.
+	Total *int64 `json:"total"`
+}
+
+type BillingGetCheckoutLinkResponseProduct struct {
+	ID string `json:"id"`
+	// Read GET /v1/catalog/products/{key} for its translated description.
+	Key string `json:"key"`
+}
+
+type BillingGetCheckoutLinkResponsePrice struct {
+	ID string `json:"id"`
+	// One of: recurring, one_time.
+	Type string `json:"type"`
+	// Minor units, for one unit.
+	Amount   int64  `json:"amount"`
+	Currency string `json:"currency"`
+	// One of: month, year.
+	Interval      *string `json:"interval"`
+	IntervalCount int64   `json:"intervalCount"`
+	// Days of free trial; null: none. An organization that already had this product starts paid.
+	TrialDays *int64 `json:"trialDays"`
+	// Its market key; null: the default price.
+	Market *string `json:"market"`
+}
+
+type BillingGetCheckoutLinkResponseDiscount struct {
+	PercentOff *int64  `json:"percentOff"`
+	AmountOff  *int64  `json:"amountOff"`
+	Currency   *string `json:"currency"`
+	// One of: ONCE, REPEATING, FOREVER.
+	Duration       string `json:"duration"`
+	DurationMonths *int64 `json:"durationMonths"`
+}
+
+// NextCursor is the cursor of the next page (WithCursor), nil on the last page.
+func (r *AuthListOAuthProvidersResponse) NextCursor() *string {
+	return r.PageInfo.NextCursor
+}
+
+// NextCursor is the cursor of the next page (WithCursor), nil on the last page.
+func (r *OrganizationsListResponse) NextCursor() *string {
+	return r.PageInfo.NextCursor
+}
+
+// NextCursor is the cursor of the next page (WithCursor), nil on the last page.
+func (r *OrganizationsListMembersResponse) NextCursor() *string {
+	return r.PageInfo.NextCursor
+}
+
+// NextCursor is the cursor of the next page (WithCursor), nil on the last page.
+func (r *OrganizationsListRolesResponse) NextCursor() *string {
+	return r.PageInfo.NextCursor
+}
+
+// NextCursor is the cursor of the next page (WithCursor), nil on the last page.
+func (r *OrganizationsListInvitationsResponse) NextCursor() *string {
+	return r.PageInfo.NextCursor
+}
+
+// NextCursor is the cursor of the next page (WithCursor), nil on the last page.
+func (r *OrganizationsListAccessRequestsResponse) NextCursor() *string {
+	return r.PageInfo.NextCursor
+}
+
+// NextCursor is the cursor of the next page (WithCursor), nil on the last page.
+func (r *InvitationsListResponse) NextCursor() *string {
+	return r.PageInfo.NextCursor
+}
+
+// NextCursor is the cursor of the next page (WithCursor), nil on the last page.
+func (r *DirectoryListMembersResponse) NextCursor() *string {
+	return r.PageInfo.NextCursor
+}
+
+// NextCursor is the cursor of the next page (WithCursor), nil on the last page.
+func (r *DirectoryListInvitationsResponse) NextCursor() *string {
+	return r.PageInfo.NextCursor
+}
+
+// NextCursor is the cursor of the next page (WithCursor), nil on the last page.
+func (r *DirectoryListAccountOrganizationsResponse) NextCursor() *string {
+	return r.PageInfo.NextCursor
+}
+
+// NextCursor is the cursor of the next page (WithCursor), nil on the last page.
+func (r *ProjectsListResponse) NextCursor() *string {
+	return r.PageInfo.NextCursor
+}
+
+// NextCursor is the cursor of the next page (WithCursor), nil on the last page.
+func (r *ProjectsListSharedResponse) NextCursor() *string {
+	return r.PageInfo.NextCursor
+}
+
+// NextCursor is the cursor of the next page (WithCursor), nil on the last page.
+func (r *ProjectsListMembersResponse) NextCursor() *string {
+	return r.PageInfo.NextCursor
+}
+
+// NextCursor is the cursor of the next page (WithCursor), nil on the last page.
+func (r *ProjectsListInvitationsResponse) NextCursor() *string {
+	return r.PageInfo.NextCursor
+}
+
+// NextCursor is the cursor of the next page (WithCursor), nil on the last page.
+func (r *ProjectsListAccessRequestsResponse) NextCursor() *string {
+	return r.PageInfo.NextCursor
+}
+
+// NextCursor is the cursor of the next page (WithCursor), nil on the last page.
+func (r *ProjectInvitationsListResponse) NextCursor() *string {
+	return r.PageInfo.NextCursor
+}
+
+// NextCursor is the cursor of the next page (WithCursor), nil on the last page.
+func (r *CatalogListProductsResponse) NextCursor() *string {
+	return r.PageInfo.NextCursor
+}
+
+// NextCursor is the cursor of the next page (WithCursor), nil on the last page.
+func (r *CommerceListSubscriptionsResponse) NextCursor() *string {
+	return r.PageInfo.NextCursor
+}
+
+// NextCursor is the cursor of the next page (WithCursor), nil on the last page.
+func (r *CommerceListPurchasesResponse) NextCursor() *string {
+	return r.PageInfo.NextCursor
+}
+
+// NextCursor is the cursor of the next page (WithCursor), nil on the last page.
+func (r *CommerceListAllocationsResponse) NextCursor() *string {
+	return r.PageInfo.NextCursor
+}
+
+// NextCursor is the cursor of the next page (WithCursor), nil on the last page.
+func (r *UsageGetUsageResponse) NextCursor() *string {
+	return r.PageInfo.NextCursor
+}
+
+// NextCursor is the cursor of the next page (WithCursor), nil on the last page.
+func (r *BillingListSubscriptionsResponse) NextCursor() *string {
+	return r.PageInfo.NextCursor
 }
 
 // MarshalJSON sends the dates in UTC, the only form the API accepts.

@@ -50,11 +50,14 @@ What accompanies one call:
 | The signed-in person | `sessionToken` | `pilo.WithSessionToken(token)` | `x-session-token` |
 | The visitor's IP address | `clientIp` | `pilo.WithClientIP(ip)` | `x-client-ip` |
 | Your correlation id | `requestId` | `pilo.WithRequestID(id)` | `x-request-id` |
+| One page of a list | `limit`, `cursor` | `pilo.WithLimit(n)`, `pilo.WithCursor(c)` | `?limit=&cursor=` |
+| The idempotency key of a create | `idempotencyKey` | `pilo.WithIdempotencyKey(key)` | `Idempotency-Key` |
 | Cancellation | `signal` | the `context.Context` | |
 
 - The **session token** is returned once by sign-in, sign-up verification, password reset and the OAuth callback. Keep it in your own httpOnly cookie; Pilo sets none.
-- The **visitor's address** is required by the routes a visitor reaches before signing in (sign-up, sign-in, password reset, forms): Pilo rate-limits on it, and trusts it because the request carries a valid key. Without it they answer `400 CLIENT_IP_REQUIRED`.
-- In TypeScript the contract's requirements are types: a call that acts for a person does not compile without `sessionToken`, nor a visitor's call without `clientIp`. In Go each method's documentation says which option it requires.
+- The **visitor's address** is required by every rate-limited route of sign-in and of the account: the ones a visitor reaches before signing in (sign-up and its code resend, sign-in, password reset, starting and finishing OAuth, forms) and the ones where a signed-in person proves their password or asks for or proves a code (password, email change and its code resend, account deletion). Pilo rate-limits on it, and trusts it because the request carries a valid key. Without it they answer `400 CLIENT_IP_REQUIRED`.
+- In TypeScript the contract's requirements are types: a call that acts for a person does not compile without `sessionToken`, nor a visitor's call without `clientIp`. In Go each method's documentation says which option it requires, and a call that requires `WithClientIP` returns an error before any request when it is missing.
+- The **request id** comes back with every answer. On an error it is `error.requestId` / `apiErr.RequestID`; on a success, ask for it: `await call.withResponse()` gives `{ data, status, requestId }` in TypeScript (the call itself still resolves to the body), `pilo.WithResponseInfo(&info)` fills `info.Status` and `info.RequestID` in Go.
 
 Methods are grouped by resource, with the same names in both languages (`pilo.organizations.listMembers` / `client.Organizations.ListMembers`):
 
@@ -62,7 +65,8 @@ Methods are grouped by resource, with the same names in both languages (`pilo.or
 auth                 checkEmail signUp resendSignUpCode verifySignUp signIn signOut getSession
                      requestPasswordReset inspectPasswordReset completePasswordReset
                      listOAuthProviders startOAuth completeOAuth
-account              get update
+account              get update changePassword startEmailChange resendEmailChangeCode
+                     verifyEmailChange cancelEmailChange delete
 organizations        list create get update delete convertToTeam listMembers changeMemberRole
                      removeMember listRoles listInvitations invite revokeInvitation
                      listAccessRequests requestAccess acceptAccessRequest refuseAccessRequest
@@ -83,7 +87,7 @@ earlyAccess          request describe
 contact              send
 ```
 
-Arguments are, in order: the identifiers of the path, the body, the query, then the call's options.
+Arguments are, in order: the identifiers of the path, the body, the query, then the call's options. The names are the contract's: each operation's `operationId` is `<resource>.<method>` (`organizations.listMembers`), and the models are its named schemas (`Organization`, `Member`, `Role`, `Invitation`, `Account`, `Session`, `PageInfo`…).
 
 ## Flows
 
@@ -142,6 +146,62 @@ fmt.Println(current.Account.Email, current.Session.ExpiresAt)
 err = client.Auth.SignOut(ctx, as)
 ```
 
+### Account: password, email address, deletion
+
+The signed-in person changes their own account. Each change that proves the current password or a code also needs the visitor's address, for rate limiting.
+
+```ts
+const as = { sessionToken: session.token, clientIp: ip };
+
+// Password: the other sessions end, this one stays valid.
+await pilo.account.changePassword({ currentPassword, newPassword }, as);
+
+// Email address: a 6-digit code goes to the new address; the account keeps its address meanwhile.
+await pilo.account.startEmailChange({ email: 'ada@new.example.com', currentPassword }, as);
+(await pilo.account.get({ sessionToken: session.token })).pendingEmail; // 'ada@new.example.com'
+// (another code, at most one per minute; or give up)
+await pilo.account.resendEmailChangeCode(as);
+await pilo.account.cancelEmailChange({ sessionToken: session.token });
+// The code changes the address: the other sessions end, the previous address is told.
+const account = await pilo.account.verifyEmailChange({ code: '123456' }, as);
+
+// Deletion: refused while organizations block it, which the error lists.
+try {
+  await pilo.account.delete({ currentPassword }, as);
+} catch (error) {
+  if (error instanceof PiloError && error.code === 'ACCOUNT_OWNS_ORGANIZATIONS') {
+    error.details?.organizations; // [{ id, kind: 'TEAM', name }]: transfer or delete them first
+  } else if (error instanceof PiloError && error.code === 'INVALID_CURRENT_PASSWORD') {
+    error.details?.remainingAttempts; // then TOO_MANY_ATTEMPTS, with error.retryAfter
+  } else {
+    throw error;
+  }
+}
+```
+
+```go
+as := []pilo.RequestOption{pilo.WithSessionToken(token), pilo.WithClientIP(ip)}
+
+err := client.Account.ChangePassword(ctx,
+	pilo.AccountChangePasswordParams{CurrentPassword: current, NewPassword: next}, as...)
+
+sent, err := client.Account.StartEmailChange(ctx,
+	pilo.AccountStartEmailChangeParams{Email: "ada@new.example.com", CurrentPassword: current}, as...)
+// sent.RetryAfter seconds before ResendEmailChangeCode; CancelEmailChange gives up.
+sent, err = client.Account.ResendEmailChangeCode(ctx, as...)
+account, err := client.Account.VerifyEmailChange(ctx,
+	pilo.AccountVerifyEmailChangeParams{Code: "123456"}, as...)
+// account.Email is the new address, account.PendingEmail is nil again.
+
+err = client.Account.Delete(ctx, pilo.AccountDeleteParams{CurrentPassword: current}, as...)
+var apiErr *pilo.Error
+if errors.As(err, &apiErr) && apiErr.Code == "ACCOUNT_OWNS_ORGANIZATIONS" {
+	// apiErr.Details["organizations"]: the organizations to transfer or delete first.
+}
+```
+
+An account that signs in with a provider only has no password: these calls answer `409 PASSWORD_NOT_SET` until it sets one with the password reset.
+
 ### OAuth (GitHub, Google…)
 
 The providers are instance data, configured in the console. Your backend starts the sign-in, redirects the browser, and finishes it on your callback page.
@@ -150,7 +210,7 @@ The providers are instance data, configured in the console. Your backend starts 
 const { items } = await pilo.auth.listOAuthProviders(); // what to show on the sign-in page
 
 // Start: bind `state` to the browser (a cookie), then redirect to `url`.
-const { url, state } = await pilo.auth.startOAuth('github', { locale: 'en' });
+const { url, state } = await pilo.auth.startOAuth('github', { locale: 'en' }, { clientIp: ip });
 
 // Callback: check the state against the cookie, then pass what the provider sent.
 const { session, account } = await pilo.auth.completeOAuth(
@@ -161,7 +221,8 @@ const { session, account } = await pilo.auth.completeOAuth(
 ```
 
 ```go
-started, err := client.Auth.StartOAuth(ctx, "github", pilo.AuthStartOAuthParams{Locale: pilo.Ptr("en")})
+started, err := client.Auth.StartOAuth(ctx, "github",
+	pilo.AuthStartOAuthParams{Locale: pilo.Ptr("en")}, pilo.WithClientIP(ip))
 // Bind started.State to the browser (a cookie), then redirect to started.URL.
 
 signedIn, err := client.Auth.CompleteOAuth(ctx, "github",
@@ -255,6 +316,68 @@ pending, err := client.Directory.ListInvitations(ctx, organizationID)
 memberships, err := client.Directory.ListAccountOrganizations(ctx, accountID)
 ```
 
+### Lists and pages
+
+Every list answers at most 100 items, in a stable order, with `pageInfo.nextCursor`: the cursor of the next page, `null` on the last one. A list that fits in a page needs nothing more. `limit` (1 to 100, default 100) and `cursor` are options of the call.
+
+```ts
+import { paginate } from '@pilo-sh/sdk';
+
+// One page, then the next.
+const first = await pilo.organizations.listMembers(organizationId, { sessionToken, limit: 50 });
+if (first.pageInfo.nextCursor !== null) {
+  await pilo.organizations.listMembers(organizationId, {
+    sessionToken,
+    limit: 50,
+    cursor: first.pageInfo.nextCursor,
+  });
+}
+
+// Every item, one request per page, made as the loop advances.
+for await (const member of paginate((page) =>
+  pilo.directory.listMembers(organizationId, { ...page }),
+)) {
+  // member.id, member.role…
+}
+```
+
+```go
+first, err := client.Organizations.ListMembers(ctx, organizationID, as, pilo.WithLimit(50))
+if next := first.NextCursor(); next != nil {
+	second, err := client.Organizations.ListMembers(ctx, organizationID, as,
+		pilo.WithLimit(50), pilo.WithCursor(*next))
+}
+
+// Every page, until the last one or an error.
+var members []pilo.Member
+err = pilo.ForEachPage(func(page ...pilo.RequestOption) (*pilo.DirectoryListMembersResponse, error) {
+	return client.Directory.ListMembers(ctx, organizationID, page...)
+}, func(page *pilo.DirectoryListMembersResponse) error {
+	members = append(members, page.Items...)
+	return nil
+})
+```
+
+A cursor is opaque: pass it back as it is, to the same list. It stays usable when the list changed meanwhile (an item added is read on a later page; the item the cursor names removed: the page starts with what followed it). What is not a cursor answers `400 INVALID_REQUEST`.
+
+### Creates that may be retried
+
+A usage event and a credit reservation carry an idempotency key: sent again with the same content, Pilo answers the first result instead of recording twice. Pass the key as an option (the `Idempotency-Key` header) or in the body field that always carried it (`id`, `idempotencyKey`); sending both is fine when they are equal. The answer tells a create (`201`) from a replay (`200`), as do the early-access and access requests, which replay on the person rather than on a key.
+
+```ts
+const { data: event, created, requestId } = await pilo.usage
+  .reportEvent({ organizationId, occurredAt, items }, { idempotencyKey: 'task_123:llm' })
+  .withResponse();
+// created is false when the event was already recorded.
+```
+
+```go
+var info pilo.ResponseInfo
+event, err := client.Usage.ReportEvent(ctx, params,
+	pilo.WithIdempotencyKey("task_123:llm"), pilo.WithResponseInfo(&info))
+// info.Created() is false when the event was already recorded; info.RequestID.
+```
+
 ### Optional and nullable fields in Go
 
 An optional request field is a pointer (`pilo.Ptr("Acme")`); a nil one is left out. Where the API tells "absent" from "null" (a `PATCH` that removes a value with `null`), the field is a `*pilo.Nullable[T]`:
@@ -280,7 +403,7 @@ try {
 } catch (error) {
   if (error instanceof PiloError) {
     error.status;     // 401
-    error.code;       // 'INVALID_CREDENTIALS'
+    error.code;       // 'INVALID_CREDENTIALS': a PiloErrorCode, or any string of a newer Pilo
     error.message;    // 'Invalid email or password'
     error.requestId;  // 'req_…': quote it when asking about a failure
     error.details;    // { remainingAttempts: 3 }, { fields: [...] }… when Pilo gives one
@@ -306,11 +429,49 @@ case errors.As(err, &transportErr):
 	// No answer from Pilo; errors.Is(err, context.DeadlineExceeded) works through it.
 }
 
-if pilo.IsCode(err, "INVALID_CODE") { /* … */ }
+if pilo.IsCode(err, pilo.CodeInvalidCode) { /* … */ }
 ```
 
+**Typed codes.** The contract declares, on each operation, the codes each error status may carry. In TypeScript `PiloErrorCode` is the union of all of them, `ErrorCodeOf<'auth.signIn'>` the codes one operation declares, and `isPiloError(error, code)` narrows the error to that code. In Go each code is a constant (`pilo.CodeInvalidCredentials`), and each method's documentation lists the ones its operation answers. `code` stays a string in both: an older SDK meets the codes a newer Pilo adds without breaking.
+
+```ts
+import { isPiloError, type ErrorCodeOf } from '@pilo-sh/sdk';
+
+function explain(code: ErrorCodeOf<'auth.signIn'>): string {
+  switch (code) {
+    case 'INVALID_CREDENTIALS':
+      return 'Wrong email or password';
+    case 'EMAIL_NOT_VERIFIED':
+      return 'Verify your email address first';
+    case 'TOO_MANY_ATTEMPTS':
+    case 'RATE_LIMITED':
+      return 'Too many attempts, try again later';
+    default:
+      return 'Sign-in is not possible';
+  }
+}
+
+if (isPiloError(error, 'ACCOUNT_OWNS_ORGANIZATIONS')) {
+  error.code; // typed 'ACCOUNT_OWNS_ORGANIZATIONS'
+}
+```
+
+```go
+var apiErr *pilo.Error
+if errors.As(err, &apiErr) {
+	switch apiErr.Code {
+	case pilo.CodeInvalidCredentials:
+		// apiErr.Details["remainingAttempts"]
+	case pilo.CodeTooManyAttempts, pilo.CodeRateLimited:
+		// apiErr.RetryAfter
+	}
+}
+```
+
+A few codes belong to no operation, because the request never reached one or Pilo failed: `NOT_FOUND` (unknown route), `METHOD_NOT_ALLOWED`, `UNSUPPORTED_MEDIA_TYPE`, `PAYLOAD_TOO_LARGE`, `INTERNAL_ERROR`. They are in `PiloErrorCode` and among the Go constants.
+
 - An answer that is not Pilo's envelope (a proxy's error page) is still an error of the same type, with the code `UNKNOWN_ERROR`.
-- When nothing answered, nothing says whether Pilo received the request. The SDKs never retry by themselves: retry what is safe to repeat (reads, and the commands that carry an idempotency key in their body, like usage events and credit reservations).
+- When nothing answered, nothing says whether Pilo received the request. The SDKs never retry by themselves: retry what is safe to repeat (reads, and the commands that carry an idempotency key, like usage events and credit reservations).
 - Errors name the route (`POST /v1/auth/sign-in`), never its values: no key, session token, password or link token reaches a message. Do not log request bodies yourself.
 
 ## Verifying a webhook
@@ -362,5 +523,52 @@ Both SDKs are tested against the same vectors (`sdks/*/testdata/webhook-vectors.
 - **The admin API** (`/v1/admin/*`): it serves the console, with the console's session. Configure an instance in the console.
 - **The operator API** (`/v1/operator/*`): for an operator serving several applications from one instance (docs/DEPLOY.md → Operator API).
 - **Health checks** (`/health/*`) and the **payment providers' webhooks** (`/v1/billing/webhooks/*`), which no application calls with a key.
-- **Retries, pagination helpers and caching**: one method is one request.
+- **Retries and caching**: one method is one request (`paginate` / `pilo.ForEachPage` make one request per page).
+
+## Changes in 0.4
+
+The contract now names what the SDKs used to name themselves (operations, models, error codes), and two behaviours of the API changed. `0.x`: this is the migration note from 0.3.
+
+**Behaviour of the API (whatever the SDK version)**
+
+- **Lists are paginated.** Every list answers at most 100 items and `pageInfo.nextCursor`. A caller that read a list longer than 100 items in one call now gets its first 100: follow `nextCursor` (see [Lists and pages](#lists-and-pages)). Concerned: `auth.listOAuthProviders`, `organizations.list` / `listMembers` / `listRoles` / `listInvitations` / `listAccessRequests`, `invitations.list`, `directory.listMembers` / `listInvitations` / `listAccountOrganizations`, `projects.list` / `listShared` / `listMembers` / `listInvitations` / `listAccessRequests`, `projectInvitations.list`, `catalog.listProducts`, `commerce.listSubscriptions` / `listPurchases` / `listAllocations`, `billing.listSubscriptions`, `usage.getUsage`.
+- **The visitor's address is required on three more routes**, which answer `400 CLIENT_IP_REQUIRED` without it and count their calls per address (30 per 15 minutes): `auth.resendSignUpCode`, `auth.startOAuth`, `account.resendEmailChangeCode`.
+
+**TypeScript (`@pilo-sh/sdk`)**
+
+| Before | Now |
+| --- | --- |
+| `pilo.auth.resendSignUpCode(body)` | `pilo.auth.resendSignUpCode(body, { clientIp })`: the options are required |
+| `pilo.auth.startOAuth(provider, body)` | `pilo.auth.startOAuth(provider, body, { clientIp })` |
+| `pilo.account.resendEmailChangeCode({ sessionToken })` | `pilo.account.resendEmailChangeCode({ sessionToken, clientIp })` |
+| a list answers `{ items }` | `{ items, pageInfo: { nextCursor } }`; the options of a list accept `limit` and `cursor` |
+| `id` (usage event), `idempotencyKey` (reservation) required in the body | optional in the body's type: required there or as the `idempotencyKey` option |
+| `PiloError.code: string` | `PiloErrorCode \| (string & {})`: still assignable to `string` |
+| `paths['/v1/organizations/{id}…']`, `paths['/v1/directory/organizations/{id}…']` | `{organizationId}` in place of `{id}` |
+| `paths['/v1/invitations/{id}/accept']` | `{invitationId}` |
+| `paths['/v1/early-access-requests/{id}']` | `{earlyAccessRequestId}` |
+
+- No method was renamed and no argument changed place or name: the path placeholders above are only visible through the exported `paths` type.
+- Models: no name changed. New names for shapes that had none: `Session` (the session of `auth.getSession`), `Subscription`, `SubscriptionPendingChange`, `Purchase`, `Allocation`, `PageInfo`. `NamedRef`, `Inviter`, `Requester`, `Period`, `OrganizationRef` are now schemas of the contract, with the same fields.
+- New: `call.withResponse()`, `paginate`, `PiloErrorCode`, `ErrorCodeOf`, `OperationName`, `PageOptions`, `IdempotencyOptions`, `PiloResponse`, `PiloCreateResponse`, `PiloPromise`, `PiloPage`. A call returns a `PiloPromise`: a `Promise` of the body, as before, with `withResponse()` beside it.
+
+**Go (`github.com/pilo-sh/pilo-go`)**
+
+| Before | Now |
+| --- | --- |
+| `client.Auth.ResendSignUpCode(ctx, params)` | add `pilo.WithClientIP(ip)`: an error before any request without it |
+| `client.Auth.StartOAuth(ctx, provider, params)` | add `pilo.WithClientIP(ip)` |
+| `client.Account.ResendEmailChangeCode(ctx, pilo.WithSessionToken(t))` | add `pilo.WithClientIP(ip)` |
+| `UsageReportEventParams.ID string` | `*string` (`pilo.Ptr("…")`), or `pilo.WithIdempotencyKey("…")` and leave it nil |
+| `UsageReserveCreditsParams.IdempotencyKey string` | `*string`, or `pilo.WithIdempotencyKey("…")` |
+| `AuthGetSessionResponseSession` | `Session` |
+| `CommerceListSubscriptionsResponseItem` | `Subscription` |
+| `CommerceListSubscriptionsResponseItemPendingChange` | `SubscriptionPendingChange` |
+| `CommerceListPurchasesResponseItem` | `Purchase` |
+| `CommerceListAllocationsResponseItem` | `Allocation` |
+
+- No method was renamed and no argument changed place or name.
+- Every list answer gains `PageInfo PageInfo` and the method `NextCursor() *string`.
+- New: `pilo.WithLimit`, `pilo.WithCursor`, `pilo.ForEachPage`, `pilo.Page`, `pilo.WithIdempotencyKey`, `pilo.WithResponseInfo`, `pilo.ResponseInfo`, and the `pilo.Code…` constants (`codes_gen.go`).
+- Every operation that requires the visitor's address (the three above and the ones that already did) now refuses a call without `pilo.WithClientIP` before sending it, where the API answered `400 CLIENT_IP_REQUIRED`.
 

@@ -9,15 +9,17 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
 
 const (
-	sessionTokenHeader = "X-Session-Token"
-	clientIPHeader     = "X-Client-Ip"
-	requestIDHeader    = "X-Request-Id"
-	jsonContentType    = "application/json"
+	sessionTokenHeader   = "X-Session-Token"
+	clientIPHeader       = "X-Client-Ip"
+	requestIDHeader      = "X-Request-Id"
+	idempotencyKeyHeader = "Idempotency-Key"
+	jsonContentType      = "application/json"
 	// maxResponseBytes bounds what is read of an answer: far above any answer of the API.
 	maxResponseBytes = 16 << 20
 )
@@ -49,13 +51,33 @@ func pathOf(route string, values []string) (string, error) {
 	return path.String(), nil
 }
 
+// needsClientIP marks an operation the API refuses without the visitor's address.
+const needsClientIP = true
+
 // do sends one request of the runtime API. A 2xx answer is decoded into out (when out is not
 // nil and the answer has a body), any other answer becomes an *Error, and no answer at all a
-// *TransportError.
-func (c *Client) do(ctx context.Context, method, route string, pathValues []string, query url.Values, body, out any, opts []RequestOption) error {
+// *TransportError. An operation that requires the visitor's address is refused before any
+// request when WithClientIP is missing.
+func (c *Client) do(ctx context.Context, method, route string, pathValues []string, query url.Values, body, out any, opts []RequestOption, requiresClientIP bool) error {
 	var options requestOptions
 	for _, opt := range opts {
 		opt(&options)
+	}
+	if requiresClientIP && options.clientIP == "" {
+		return fmt.Errorf("pilo: %s %s: WithClientIP is required: the visitor's IP address", method, route)
+	}
+	if options.limit != 0 || options.cursor != "" {
+		paged := url.Values{}
+		for name, values := range query {
+			paged[name] = values
+		}
+		if options.limit != 0 {
+			paged.Set("limit", strconv.Itoa(options.limit))
+		}
+		if options.cursor != "" {
+			paged.Set("cursor", options.cursor)
+		}
+		query = paged
 	}
 
 	path, err := pathOf(route, pathValues)
@@ -94,12 +116,18 @@ func (c *Client) do(ctx context.Context, method, route string, pathValues []stri
 	if options.requestID != "" {
 		request.Header.Set(requestIDHeader, options.requestID)
 	}
+	if options.idempotencyKey != "" {
+		request.Header.Set(idempotencyKeyHeader, options.idempotencyKey)
+	}
 
 	response, err := c.httpClient.Do(request)
 	if err != nil {
 		return &TransportError{Method: method, Route: route, Err: withoutURL(err)}
 	}
 	defer response.Body.Close()
+	if options.info != nil {
+		*options.info = ResponseInfo{Status: response.StatusCode, RequestID: response.Header.Get(requestIDHeader)}
+	}
 	answer, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes))
 	if err != nil {
 		return &TransportError{Method: method, Route: route, Err: withoutURL(err)}

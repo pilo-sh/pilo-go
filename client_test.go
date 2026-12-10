@@ -211,7 +211,7 @@ func TestRequestDatesAreSentInUTC(t *testing.T) {
 	client, got := serverAnswering(t, http.StatusCreated, `{}`, nil)
 	paris := time.FixedZone("CET", 3600)
 	if _, err := client.Usage.ReportEvent(context.Background(), UsageReportEventParams{
-		ID:             "op_1",
+		ID:             Ptr("op_1"),
 		OrganizationID: "org_1",
 		OccurredAt:     time.Date(2026, 1, 15, 13, 0, 0, 0, paris),
 		Items:          []UsageReportEventParamsItem{{Meter: "tokens", Quantity: 12}},
@@ -251,14 +251,14 @@ func TestRetryAfterComesFromTheHeaderOrTheDetails(t *testing.T) {
 	params := AuthResendSignUpCodeParams{Email: "ada@example.com"}
 
 	client, _ := serverAnswering(t, http.StatusTooManyRequests, limited, map[string]string{"Retry-After": "42"})
-	_, err := client.Auth.ResendSignUpCode(context.Background(), params)
+	_, err := client.Auth.ResendSignUpCode(context.Background(), params, WithClientIP("203.0.113.7"))
 	var apiErr *Error
 	if !errors.As(err, &apiErr) || apiErr.Status != 429 || apiErr.RetryAfter != 42*time.Second {
 		t.Errorf("header: error = %+v", err)
 	}
 
 	client, _ = serverAnswering(t, http.StatusTooManyRequests, limited, nil)
-	_, err = client.Auth.ResendSignUpCode(context.Background(), params)
+	_, err = client.Auth.ResendSignUpCode(context.Background(), params, WithClientIP("203.0.113.7"))
 	if !errors.As(err, &apiErr) || apiErr.RetryAfter != 17*time.Second {
 		t.Errorf("details: error = %+v", err)
 	}
@@ -346,5 +346,176 @@ func TestNoSecretInAnError(t *testing.T) {
 				t.Errorf("status %d: the message quotes a secret: %s", answer.status, err)
 			}
 		}
+	}
+}
+
+// What the contract declares since #395, as the SDK exposes it.
+
+func TestAListIsPagedByOptions(t *testing.T) {
+	client, got := serverAnswering(t, http.StatusOK,
+		`{"items":[{"id":"mem_1"}],"pageInfo":{"nextCursor":"next"}}`, nil)
+	ctx := context.Background()
+
+	page, err := client.Organizations.ListMembers(ctx, "org_1",
+		WithSessionToken(testSessionToken), WithLimit(1), WithCursor("abc"))
+	if err != nil {
+		t.Fatalf("ListMembers: %v", err)
+	}
+	if got.uri != "/v1/organizations/org_1/members?cursor=abc&limit=1" {
+		t.Errorf("uri = %s", got.uri)
+	}
+	if next := page.NextCursor(); next == nil || *next != "next" || len(page.Items) != 1 {
+		t.Errorf("page = %+v", page)
+	}
+
+	// A list with a query of its own keeps it; without a page nothing is added.
+	if _, err := client.Catalog.ListProducts(ctx, CatalogListProductsQuery{Locale: "fr"}, WithLimit(10)); err != nil {
+		t.Fatal(err)
+	}
+	if got.uri != "/v1/catalog/products?limit=10&locale=fr" {
+		t.Errorf("uri = %s", got.uri)
+	}
+	if _, err := client.Organizations.List(ctx, WithSessionToken(testSessionToken)); err != nil {
+		t.Fatal(err)
+	}
+	if got.uri != "/v1/organizations" {
+		t.Errorf("uri = %s", got.uri)
+	}
+}
+
+func TestForEachPageFollowsTheCursors(t *testing.T) {
+	pages := map[string]string{
+		"":   `{"items":[{"id":"mem_1"},{"id":"mem_2"}],"pageInfo":{"nextCursor":"c2"}}`,
+		"c2": `{"items":[{"id":"mem_3"}],"pageInfo":{"nextCursor":null}}`,
+	}
+	var asked []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.URL.RawQuery)
+		_, _ = io.WriteString(w, pages[r.URL.Query().Get("cursor")])
+	}))
+	t.Cleanup(server.Close)
+	client, err := NewClient(server.URL, testAPIKey, WithHTTPClient(server.Client()))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var ids []string
+	list := func(page ...RequestOption) (*OrganizationsListMembersResponse, error) {
+		return client.Organizations.ListMembers(context.Background(), "org_1",
+			append(page, WithSessionToken(testSessionToken), WithLimit(2))...)
+	}
+	err = ForEachPage(list, func(page *OrganizationsListMembersResponse) error {
+		for _, member := range page.Items {
+			ids = append(ids, member.ID)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("ForEachPage: %v", err)
+	}
+	if strings.Join(ids, ",") != "mem_1,mem_2,mem_3" || strings.Join(asked, " ") != "limit=2 cursor=c2&limit=2" {
+		t.Errorf("ids = %v, asked = %v", ids, asked)
+	}
+
+	// An error of the callback, or of a page, stops the reading.
+	stop := errors.New("stop")
+	asked = nil
+	if err := ForEachPage(list, func(*OrganizationsListMembersResponse) error { return stop }); !errors.Is(err, stop) {
+		t.Errorf("err = %v", err)
+	}
+	if len(asked) != 1 {
+		t.Errorf("asked = %v", asked)
+	}
+}
+
+func TestResponseInfoTellsTheRequestIDAndACreateFromItsReplay(t *testing.T) {
+	params := UsageReportEventParams{
+		OrganizationID: "org_1",
+		OccurredAt:     time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC),
+		Items:          []UsageReportEventParamsItem{{Meter: "tokens", Quantity: 1}},
+	}
+	var info ResponseInfo
+
+	client, got := serverAnswering(t, http.StatusCreated, `{"id":"uev_1"}`, map[string]string{"X-Request-Id": "req_42"})
+	if _, err := client.Usage.ReportEvent(context.Background(), params,
+		WithIdempotencyKey("run-1"), WithResponseInfo(&info)); err != nil {
+		t.Fatalf("ReportEvent: %v", err)
+	}
+	if info.Status != 201 || !info.Created() || info.RequestID != "req_42" {
+		t.Errorf("info = %+v", info)
+	}
+	// The key travels in the header: the field of the params is left out.
+	if got.header.Get("Idempotency-Key") != "run-1" || strings.Contains(got.body, `"id"`) {
+		t.Errorf("header = %q, body = %s", got.header.Get("Idempotency-Key"), got.body)
+	}
+
+	client, got = serverAnswering(t, http.StatusOK, `{"id":"uev_1"}`, nil)
+	params.ID = Ptr("run-1")
+	if _, err := client.Usage.ReportEvent(context.Background(), params, WithResponseInfo(&info)); err != nil {
+		t.Fatalf("ReportEvent: %v", err)
+	}
+	if info.Status != 200 || info.Created() || got.header.Get("Idempotency-Key") != "" ||
+		!strings.Contains(got.body, `"id":"run-1"`) {
+		t.Errorf("info = %+v, body = %s", info, got.body)
+	}
+
+	// An error answered by Pilo fills it too.
+	client, _ = serverAnswering(t, http.StatusConflict,
+		`{"code":"USAGE_EVENT_CONFLICT","message":"no","requestId":"req_43"}`, map[string]string{"X-Request-Id": "req_43"})
+	_, err := client.Usage.ReportEvent(context.Background(), params, WithResponseInfo(&info))
+	if !IsCode(err, CodeUsageEventConflict) || info.Status != 409 || info.RequestID != "req_43" {
+		t.Errorf("err = %v, info = %+v", err, info)
+	}
+}
+
+func TestTheVisitorAddressIsRequiredBeforeAnyRequest(t *testing.T) {
+	client, got := serverAnswering(t, http.StatusOK, `{"url":"https://provider","state":"s"}`, nil)
+	ctx := context.Background()
+
+	calls := map[string]func(opts ...RequestOption) error{
+		"StartOAuth": func(opts ...RequestOption) error {
+			_, err := client.Auth.StartOAuth(ctx, "github", AuthStartOAuthParams{}, opts...)
+			return err
+		},
+		"ResendSignUpCode": func(opts ...RequestOption) error {
+			_, err := client.Auth.ResendSignUpCode(ctx, AuthResendSignUpCodeParams{Email: "ada@example.com"}, opts...)
+			return err
+		},
+		"ResendEmailChangeCode": func(opts ...RequestOption) error {
+			_, err := client.Account.ResendEmailChangeCode(ctx, append(opts, WithSessionToken(testSessionToken))...)
+			return err
+		},
+	}
+	for name, call := range calls {
+		err := call()
+		var apiErr *Error
+		if err == nil || errors.As(err, &apiErr) || !strings.Contains(err.Error(), "WithClientIP is required") {
+			t.Errorf("%s without the address: err = %v", name, err)
+		}
+		if got.method != "" {
+			t.Errorf("%s without the address sent a request", name)
+		}
+		if err := call(WithClientIP("203.0.113.7")); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if got.header.Get("X-Client-Ip") != "203.0.113.7" {
+			t.Errorf("%s: address = %q", name, got.header.Get("X-Client-Ip"))
+		}
+		*got = received{}
+	}
+}
+
+func TestTheErrorCodesAreConstants(t *testing.T) {
+	client, _ := serverAnswering(t, http.StatusUnauthorized,
+		`{"code":"INVALID_CREDENTIALS","message":"no","requestId":"req_1"}`, nil)
+	_, err := client.Auth.SignIn(context.Background(), AuthSignInParams{Email: "ada@example.com", Password: "x"},
+		WithClientIP("203.0.113.7"))
+	var apiErr *Error
+	if !errors.As(err, &apiErr) || apiErr.Code != CodeInvalidCredentials || !IsCode(err, CodeInvalidCredentials) {
+		t.Errorf("err = %v", err)
+	}
+	// A code stays a string: one this SDK does not list still compares.
+	if CodeClientIPRequired != "CLIENT_IP_REQUIRED" || CodeOAuthDenied != "OAUTH_DENIED" || IsCode(err, "A_CODE_OF_TOMORROW") {
+		t.Error("codes")
 	}
 }

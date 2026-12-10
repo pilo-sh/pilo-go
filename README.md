@@ -14,4 +14,4 @@ organizations, err := client.Organizations.List(ctx, pilo.WithSessionToken(signe
 
 Guide (flows, errors, webhooks, what is not covered): [`docs/SDK.md`](GUIDE.md).
 
-`models_gen.go` and `services_gen.go` are generated from `apps/api/openapi.json` by `pnpm sdks:generate`: do not edit them.
+`models_gen.go`, `services_gen.go` and `codes_gen.go` are generated from `apps/api/openapi.json` by `pnpm sdks:generate`: do not edit them.

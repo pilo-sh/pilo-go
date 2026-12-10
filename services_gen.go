@@ -19,6 +19,8 @@ type Client struct {
 
 	Auth               *AuthService
 	Account            *AccountService
+	EarlyAccess        *EarlyAccessService
+	Contact            *ContactService
 	Organizations      *OrganizationsService
 	Invitations        *InvitationsService
 	Directory          *DirectoryService
@@ -26,15 +28,15 @@ type Client struct {
 	ProjectInvitations *ProjectInvitationsService
 	Catalog            *CatalogService
 	Commerce           *CommerceService
-	Billing            *BillingService
 	Usage              *UsageService
-	EarlyAccess        *EarlyAccessService
-	Contact            *ContactService
+	Billing            *BillingService
 }
 
 func (c *Client) bindServices() {
 	c.Auth = &AuthService{client: c}
 	c.Account = &AccountService{client: c}
+	c.EarlyAccess = &EarlyAccessService{client: c}
+	c.Contact = &ContactService{client: c}
 	c.Organizations = &OrganizationsService{client: c}
 	c.Invitations = &InvitationsService{client: c}
 	c.Directory = &DirectoryService{client: c}
@@ -42,10 +44,8 @@ func (c *Client) bindServices() {
 	c.ProjectInvitations = &ProjectInvitationsService{client: c}
 	c.Catalog = &CatalogService{client: c}
 	c.Commerce = &CommerceService{client: c}
-	c.Billing = &BillingService{client: c}
 	c.Usage = &UsageService{client: c}
-	c.EarlyAccess = &EarlyAccessService{client: c}
-	c.Contact = &ContactService{client: c}
+	c.Billing = &BillingService{client: c}
 }
 
 // AuthService holds the auth operations of the runtime API.
@@ -56,9 +56,11 @@ type AuthService struct {
 // CheckEmail: « Email first »: does an account exist for this address, and how can it sign in.
 //
 // POST /v1/auth/email-check. Scope: auth.flows. Requires WithClientIP.
+//
+// Errors: 400 CLIENT_IP_REQUIRED, INVALID_REQUEST; 401 UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE; 429 RATE_LIMITED.
 func (s *AuthService) CheckEmail(ctx context.Context, params AuthCheckEmailParams, opts ...RequestOption) (*AuthCheckEmailResponse, error) {
 	var out AuthCheckEmailResponse
-	if err := s.client.do(ctx, http.MethodPost, "/v1/auth/email-check", nil, nil, params, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodPost, "/v1/auth/email-check", nil, nil, params, &out, opts, needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -69,9 +71,11 @@ func (s *AuthService) CheckEmail(ctx context.Context, params AuthCheckEmailParam
 // The account cannot sign in until the code is verified. Signing up again before verifying replaces the attempt.
 //
 // POST /v1/auth/sign-up. Scope: auth.flows. Requires WithClientIP.
+//
+// Errors: 400 CLIENT_IP_REQUIRED, INVALID_REQUEST; 401 UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE; 409 ACCOUNT_ALREADY_EXISTS; 429 RATE_LIMITED.
 func (s *AuthService) SignUp(ctx context.Context, params AuthSignUpParams, opts ...RequestOption) (*CodeSent, error) {
 	var out CodeSent
-	if err := s.client.do(ctx, http.MethodPost, "/v1/auth/sign-up", nil, nil, params, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodPost, "/v1/auth/sign-up", nil, nil, params, &out, opts, needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -81,10 +85,12 @@ func (s *AuthService) SignUp(ctx context.Context, params AuthSignUpParams, opts 
 //
 // At most one code per minute (`429` with `retryAfter`). Same answer for any address.
 //
-// POST /v1/auth/sign-up/code. Scope: auth.flows.
+// POST /v1/auth/sign-up/code. Scope: auth.flows. Requires WithClientIP.
+//
+// Errors: 400 CLIENT_IP_REQUIRED, INVALID_REQUEST; 401 UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE; 429 RATE_LIMITED.
 func (s *AuthService) ResendSignUpCode(ctx context.Context, params AuthResendSignUpCodeParams, opts ...RequestOption) (*CodeSent, error) {
 	var out CodeSent
-	if err := s.client.do(ctx, http.MethodPost, "/v1/auth/sign-up/code", nil, nil, params, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodPost, "/v1/auth/sign-up/code", nil, nil, params, &out, opts, needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -95,9 +101,11 @@ func (s *AuthService) ResendSignUpCode(ctx context.Context, params AuthResendSig
 // `INVALID_CODE` carries `details.remainingAttempts`; 3 wrong codes lock the address for 15 minutes (`TOO_MANY_ATTEMPTS`, `retryAfter`). `CODE_EXPIRED`: ask for a new code.
 //
 // POST /v1/auth/sign-up/verify. Scope: auth.flows. Requires WithClientIP.
+//
+// Errors: 400 CLIENT_IP_REQUIRED, CODE_EXPIRED, INVALID_CODE, INVALID_REQUEST; 401 UNAUTHENTICATED; 403 ACCOUNT_SUSPENDED, INSUFFICIENT_SCOPE; 429 RATE_LIMITED, TOO_MANY_ATTEMPTS.
 func (s *AuthService) VerifySignUp(ctx context.Context, params AuthVerifySignUpParams, opts ...RequestOption) (*Authenticated, error) {
 	var out Authenticated
-	if err := s.client.do(ctx, http.MethodPost, "/v1/auth/sign-up/verify", nil, nil, params, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodPost, "/v1/auth/sign-up/verify", nil, nil, params, &out, opts, needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -108,9 +116,11 @@ func (s *AuthService) VerifySignUp(ctx context.Context, params AuthVerifySignUpP
 // `INVALID_CREDENTIALS` carries `details.remainingAttempts`; 5 wrong passwords lock the address for 60 seconds (`TOO_MANY_ATTEMPTS`, `retryAfter`). `EMAIL_NOT_VERIFIED`: send a code and verify it.
 //
 // POST /v1/auth/sign-in. Scope: auth.flows. Requires WithClientIP.
+//
+// Errors: 400 CLIENT_IP_REQUIRED, INVALID_REQUEST; 401 INVALID_CREDENTIALS, UNAUTHENTICATED; 403 ACCOUNT_SUSPENDED, EMAIL_NOT_VERIFIED, INSUFFICIENT_SCOPE; 429 RATE_LIMITED, TOO_MANY_ATTEMPTS.
 func (s *AuthService) SignIn(ctx context.Context, params AuthSignInParams, opts ...RequestOption) (*Authenticated, error) {
 	var out Authenticated
-	if err := s.client.do(ctx, http.MethodPost, "/v1/auth/sign-in", nil, nil, params, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodPost, "/v1/auth/sign-in", nil, nil, params, &out, opts, needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -119,21 +129,10 @@ func (s *AuthService) SignIn(ctx context.Context, params AuthSignInParams, opts 
 // SignOut: sign out: revokes the session.
 //
 // POST /v1/auth/sign-out. Scope: auth.flows. Requires WithSessionToken.
+//
+// Errors: 401 SESSION_REQUIRED, UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE.
 func (s *AuthService) SignOut(ctx context.Context, opts ...RequestOption) error {
-	return s.client.do(ctx, http.MethodPost, "/v1/auth/sign-out", nil, nil, nil, nil, opts)
-}
-
-// GetSession: « Who is this session token, with which access ».
-//
-// Checked on every request by the BFF. `SESSION_INVALID` when unknown, revoked or expired.
-//
-// GET /v1/auth/session. Scope: users.act. Requires WithSessionToken.
-func (s *AuthService) GetSession(ctx context.Context, opts ...RequestOption) (*AuthGetSessionResponse, error) {
-	var out AuthGetSessionResponse
-	if err := s.client.do(ctx, http.MethodGet, "/v1/auth/session", nil, nil, nil, &out, opts); err != nil {
-		return nil, err
-	}
-	return &out, nil
+	return s.client.do(ctx, http.MethodPost, "/v1/auth/sign-out", nil, nil, nil, nil, opts, !needsClientIP)
 }
 
 // RequestPasswordReset: ask for a password reset link.
@@ -141,9 +140,11 @@ func (s *AuthService) GetSession(ctx context.Context, opts ...RequestOption) (*A
 // Same answer whether the account exists or not; only verified accounts receive the email. At most one per minute and per address. `PASSWORD_RESET_NOT_CONFIGURED` until the instance sets its link template.
 //
 // POST /v1/auth/password-reset. Scope: auth.flows. Requires WithClientIP.
+//
+// Errors: 400 CLIENT_IP_REQUIRED, INVALID_REQUEST; 401 UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE; 422 PASSWORD_RESET_NOT_CONFIGURED; 429 RATE_LIMITED.
 func (s *AuthService) RequestPasswordReset(ctx context.Context, params AuthRequestPasswordResetParams, opts ...RequestOption) (*CodeSent, error) {
 	var out CodeSent
-	if err := s.client.do(ctx, http.MethodPost, "/v1/auth/password-reset", nil, nil, params, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodPost, "/v1/auth/password-reset", nil, nil, params, &out, opts, needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -154,9 +155,11 @@ func (s *AuthService) RequestPasswordReset(ctx context.Context, params AuthReque
 // `RESET_TOKEN_INVALID` when the link is unknown, used or expired. The token travels in the body, never in a URL.
 //
 // POST /v1/auth/password-reset/inspect. Scope: auth.flows. Requires WithClientIP.
+//
+// Errors: 400 CLIENT_IP_REQUIRED, INVALID_REQUEST, RESET_TOKEN_INVALID; 401 UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE; 429 RATE_LIMITED.
 func (s *AuthService) InspectPasswordReset(ctx context.Context, params AuthInspectPasswordResetParams, opts ...RequestOption) (*AuthInspectPasswordResetResponse, error) {
 	var out AuthInspectPasswordResetResponse
-	if err := s.client.do(ctx, http.MethodPost, "/v1/auth/password-reset/inspect", nil, nil, params, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodPost, "/v1/auth/password-reset/inspect", nil, nil, params, &out, opts, needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -167,9 +170,11 @@ func (s *AuthService) InspectPasswordReset(ctx context.Context, params AuthInspe
 // Revokes every session of the account (the other devices are signed out), clears the sign-in lockout, and signs this device in.
 //
 // POST /v1/auth/password-reset/complete. Scope: auth.flows. Requires WithClientIP.
+//
+// Errors: 400 CLIENT_IP_REQUIRED, INVALID_REQUEST, RESET_TOKEN_INVALID; 401 UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE; 429 RATE_LIMITED.
 func (s *AuthService) CompletePasswordReset(ctx context.Context, params AuthCompletePasswordResetParams, opts ...RequestOption) (*Authenticated, error) {
 	var out Authenticated
-	if err := s.client.do(ctx, http.MethodPost, "/v1/auth/password-reset/complete", nil, nil, params, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodPost, "/v1/auth/password-reset/complete", nil, nil, params, &out, opts, needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -178,9 +183,13 @@ func (s *AuthService) CompletePasswordReset(ctx context.Context, params AuthComp
 // ListOAuthProviders: the OAuth providers to show on the sign-in page (enabled ones).
 //
 // GET /v1/auth/oauth/providers. Scope: auth.flows.
+//
+// A list: WithLimit and WithCursor page it, the answer's NextCursor leads to the next page.
+//
+// Errors: 400 INVALID_REQUEST; 401 UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE.
 func (s *AuthService) ListOAuthProviders(ctx context.Context, opts ...RequestOption) (*AuthListOAuthProvidersResponse, error) {
 	var out AuthListOAuthProvidersResponse
-	if err := s.client.do(ctx, http.MethodGet, "/v1/auth/oauth/providers", nil, nil, nil, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodGet, "/v1/auth/oauth/providers", nil, nil, nil, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -188,12 +197,14 @@ func (s *AuthService) ListOAuthProviders(ctx context.Context, opts ...RequestOpt
 
 // StartOAuth: start an OAuth sign-in: the provider URL to redirect the browser to.
 //
-// Bind the returned `state` to the browser (e.g. in a cookie) and check it when the provider comes back to your callback page.
+// Bind the returned `state` to the browser (e.g. in a cookie) and check it when the provider comes back to your callback page. Counted per visitor address (`429` with `retryAfter`).
 //
-// POST /v1/auth/oauth/{provider}/start. Scope: auth.flows.
+// POST /v1/auth/oauth/{provider}/start. Scope: auth.flows. Requires WithClientIP.
+//
+// Errors: 400 CLIENT_IP_REQUIRED, INVALID_REQUEST; 401 UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE; 422 OAUTH_PROVIDER_NOT_CONFIGURED; 429 RATE_LIMITED.
 func (s *AuthService) StartOAuth(ctx context.Context, provider string, params AuthStartOAuthParams, opts ...RequestOption) (*AuthStartOAuthResponse, error) {
 	var out AuthStartOAuthResponse
-	if err := s.client.do(ctx, http.MethodPost, "/v1/auth/oauth/{provider}/start", []string{provider}, nil, params, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodPost, "/v1/auth/oauth/{provider}/start", []string{provider}, nil, params, &out, opts, needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -204,9 +215,26 @@ func (s *AuthService) StartOAuth(ctx context.Context, provider string, params Au
 // Signs the person in, creating the account the first time (verified email, instance sign-up access). `OAUTH_DENIED`: cancelled at the provider. `EMAIL_ALREADY_USED`: the address belongs to an account that signs in with its email. `OAUTH_STATE_INVALID`: unknown, used or expired attempt.
 //
 // POST /v1/auth/oauth/{provider}/callback. Scope: auth.flows. Requires WithClientIP.
+//
+// Errors: 400 CLIENT_IP_REQUIRED, INVALID_REQUEST, OAUTH_STATE_INVALID; 401 UNAUTHENTICATED; 403 ACCOUNT_SUSPENDED, INSUFFICIENT_SCOPE, OAUTH_DENIED; 409 EMAIL_ALREADY_USED; 422 OAUTH_EMAIL_REQUIRED, OAUTH_PROVIDER_NOT_CONFIGURED; 429 RATE_LIMITED; 502 OAUTH_FAILED.
 func (s *AuthService) CompleteOAuth(ctx context.Context, provider string, params AuthCompleteOAuthParams, opts ...RequestOption) (*Authenticated, error) {
 	var out Authenticated
-	if err := s.client.do(ctx, http.MethodPost, "/v1/auth/oauth/{provider}/callback", []string{provider}, nil, params, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodPost, "/v1/auth/oauth/{provider}/callback", []string{provider}, nil, params, &out, opts, needsClientIP); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetSession: « Who is this session token, with which access ».
+//
+// Checked on every request by the BFF. `SESSION_INVALID` when unknown, revoked or expired.
+//
+// GET /v1/auth/session. Scope: users.act. Requires WithSessionToken.
+//
+// Errors: 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE.
+func (s *AuthService) GetSession(ctx context.Context, opts ...RequestOption) (*AuthGetSessionResponse, error) {
+	var out AuthGetSessionResponse
+	if err := s.client.do(ctx, http.MethodGet, "/v1/auth/session", nil, nil, nil, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -220,9 +248,11 @@ type AccountService struct {
 // Get: the signed-in person’s account.
 //
 // GET /v1/me. Scope: users.act. Requires WithSessionToken.
+//
+// Errors: 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE.
 func (s *AccountService) Get(ctx context.Context, opts ...RequestOption) (*Account, error) {
 	var out Account
-	if err := s.client.do(ctx, http.MethodGet, "/v1/me", nil, nil, nil, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodGet, "/v1/me", nil, nil, nil, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -231,9 +261,144 @@ func (s *AccountService) Get(ctx context.Context, opts ...RequestOption) (*Accou
 // Update: update the own profile (first name, avatar, locale).
 //
 // PATCH /v1/me. Scope: users.act. Requires WithSessionToken.
+//
+// Errors: 400 INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE.
 func (s *AccountService) Update(ctx context.Context, params AccountUpdateParams, opts ...RequestOption) (*Account, error) {
 	var out Account
-	if err := s.client.do(ctx, http.MethodPatch, "/v1/me", nil, nil, params, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodPatch, "/v1/me", nil, nil, params, &out, opts, !needsClientIP); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ChangePassword: change the own password.
+//
+// Needs the current password. The person’s other sessions end; the session used stays valid, and the account’s address is told by email. `INVALID_CURRENT_PASSWORD` (403) carries `details.remainingAttempts`; 5 wrong passwords lock the account’s password checks for 60 seconds (`TOO_MANY_ATTEMPTS`, `retryAfter`). `PASSWORD_NOT_SET` (409): the account signs in with a provider only and sets a password with a password reset.
+//
+// PUT /v1/me/password. Scope: users.act. Requires WithSessionToken and WithClientIP.
+//
+// Errors: 400 CLIENT_IP_REQUIRED, INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE, INVALID_CURRENT_PASSWORD; 409 PASSWORD_NOT_SET; 429 RATE_LIMITED, TOO_MANY_ATTEMPTS.
+func (s *AccountService) ChangePassword(ctx context.Context, params AccountChangePasswordParams, opts ...RequestOption) error {
+	return s.client.do(ctx, http.MethodPut, "/v1/me/password", nil, nil, params, nil, opts, needsClientIP)
+}
+
+// StartEmailChange: ask to change the own email address: emails a 6-digit code to the new one.
+//
+// Needs the current password (`INVALID_CURRENT_PASSWORD`, `TOO_MANY_ATTEMPTS` and `PASSWORD_NOT_SET` as for the password change). The account keeps its address and answers `pendingEmail` until the code is verified. One pending change per account: asking again replaces it, and the code sent before no longer works. At most one code per minute and per account (`429` with `retryAfter`). `EMAIL_ALREADY_USED` (409): a verified account holds the address, as a sign-up would say; `INVALID_REQUEST` when the address is the account’s own.
+//
+// POST /v1/me/email-change. Scope: users.act. Requires WithSessionToken and WithClientIP.
+//
+// Errors: 400 CLIENT_IP_REQUIRED, INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE, INVALID_CURRENT_PASSWORD; 409 EMAIL_ALREADY_USED, PASSWORD_NOT_SET; 429 RATE_LIMITED, TOO_MANY_ATTEMPTS.
+func (s *AccountService) StartEmailChange(ctx context.Context, params AccountStartEmailChangeParams, opts ...RequestOption) (*CodeSent, error) {
+	var out CodeSent
+	if err := s.client.do(ctx, http.MethodPost, "/v1/me/email-change", nil, nil, params, &out, opts, needsClientIP); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CancelEmailChange: cancel the pending email change.
+//
+// The code sent no longer works and `pendingEmail` is null again. Succeeds as well when no change is pending.
+//
+// DELETE /v1/me/email-change. Scope: users.act. Requires WithSessionToken.
+//
+// Errors: 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE.
+func (s *AccountService) CancelEmailChange(ctx context.Context, opts ...RequestOption) error {
+	return s.client.do(ctx, http.MethodDelete, "/v1/me/email-change", nil, nil, nil, nil, opts, !needsClientIP)
+}
+
+// ResendEmailChangeCode: send a new code for the pending email change.
+//
+// The previous code no longer works. At most one code per minute and per account (`429` with `retryAfter`). `EMAIL_CHANGE_NOT_PENDING` (409) when no change is pending; `EMAIL_ALREADY_USED` (409) when another account took the address meanwhile: the pending change is then cancelled.
+//
+// POST /v1/me/email-change/code. Scope: users.act. Requires WithSessionToken and WithClientIP.
+//
+// Errors: 400 CLIENT_IP_REQUIRED; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE; 409 EMAIL_ALREADY_USED, EMAIL_CHANGE_NOT_PENDING; 429 RATE_LIMITED.
+func (s *AccountService) ResendEmailChangeCode(ctx context.Context, opts ...RequestOption) (*CodeSent, error) {
+	var out CodeSent
+	if err := s.client.do(ctx, http.MethodPost, "/v1/me/email-change/code", nil, nil, nil, &out, opts, needsClientIP); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// VerifyEmailChange: verify the code of the pending email change: the address changes.
+//
+// The account’s `email` becomes the new address, still verified, and `pendingEmail` is null again. The person’s other sessions end, the session used stays valid, and the previous address is told by email. `INVALID_CODE` carries `details.remainingAttempts`; 3 wrong codes lock the account’s verification for 15 minutes (`TOO_MANY_ATTEMPTS`, `retryAfter`). `CODE_EXPIRED`: ask for a new code. `EMAIL_CHANGE_NOT_PENDING` (409) when no change is pending; `EMAIL_ALREADY_USED` (409) when another account took the address meanwhile: the pending change is then cancelled.
+//
+// POST /v1/me/email-change/verify. Scope: users.act. Requires WithSessionToken and WithClientIP.
+//
+// Errors: 400 CLIENT_IP_REQUIRED, CODE_EXPIRED, INVALID_CODE, INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE; 409 EMAIL_ALREADY_USED, EMAIL_CHANGE_NOT_PENDING; 429 RATE_LIMITED, TOO_MANY_ATTEMPTS.
+func (s *AccountService) VerifyEmailChange(ctx context.Context, params AccountVerifyEmailChangeParams, opts ...RequestOption) (*Account, error) {
+	var out Account
+	if err := s.client.do(ctx, http.MethodPost, "/v1/me/email-change/verify", nil, nil, params, &out, opts, needsClientIP); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Delete: delete the own account.
+//
+// Needs the current password (`INVALID_CURRENT_PASSWORD`, `TOO_MANY_ATTEMPTS` and `PASSWORD_NOT_SET` as for the password change). Deletes the account, its sessions and sign-in methods: its address can sign up again. Its PERSONAL organization is deleted (`organization.deleted`), it leaves the other organizations (`member.removed`, with the person as actor) and its pending access requests are cancelled. Nothing else is cascaded: refused with 409 `ACCOUNT_OWNS_ORGANIZATIONS` while the account owns a TEAM organization, and 409 `ACCOUNT_HAS_ACTIVE_SUBSCRIPTIONS` while one of its organizations has a running paid subscription; `details.organizations` lists the organizations that block (`id`, `kind`, `name`, null for a PERSONAL one).
+//
+// POST /v1/me/deletion. Scope: users.act. Requires WithSessionToken and WithClientIP.
+//
+// Errors: 400 CLIENT_IP_REQUIRED, INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE, INVALID_CURRENT_PASSWORD; 409 ACCOUNT_HAS_ACTIVE_SUBSCRIPTIONS, ACCOUNT_OWNS_ORGANIZATIONS, PASSWORD_NOT_SET; 429 RATE_LIMITED, TOO_MANY_ATTEMPTS.
+func (s *AccountService) Delete(ctx context.Context, params AccountDeleteParams, opts ...RequestOption) error {
+	return s.client.do(ctx, http.MethodPost, "/v1/me/deletion", nil, nil, params, nil, opts, needsClientIP)
+}
+
+// EarlyAccessService holds the early access operations of the runtime API.
+type EarlyAccessService struct {
+	client *Client
+}
+
+// Request: request early access from the public landing.
+//
+// Public, without an account. One request per address: asking again returns the same request and personal referral code (200) instead of creating one (201).
+//
+// POST /v1/early-access-requests. Scope: forms.submit. Requires WithClientIP.
+//
+// WithResponseInfo says whether it was created (201) or replayed (200): ResponseInfo.Created.
+//
+// Errors: 400 CLIENT_IP_REQUIRED, INVALID_REQUEST; 401 UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE; 422 PROFILE_NOT_ALLOWED; 429 RATE_LIMITED.
+func (s *EarlyAccessService) Request(ctx context.Context, params EarlyAccessRequestParams, opts ...RequestOption) (*EarlyAccessRequest, error) {
+	var out EarlyAccessRequest
+	if err := s.client.do(ctx, http.MethodPost, "/v1/early-access-requests", nil, nil, params, &out, opts, needsClientIP); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Describe: add the idea and blocker told in the landing chat.
+//
+// Fields omitted are left unchanged; at least one is required.
+//
+// PATCH /v1/early-access-requests/{earlyAccessRequestId}. Scope: forms.submit. Requires WithClientIP.
+//
+// Errors: 400 CLIENT_IP_REQUIRED, INVALID_REQUEST; 401 UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE; 404 EARLY_ACCESS_REQUEST_NOT_FOUND; 429 RATE_LIMITED.
+func (s *EarlyAccessService) Describe(ctx context.Context, earlyAccessRequestID string, params EarlyAccessDescribeParams, opts ...RequestOption) (*EarlyAccessRequest, error) {
+	var out EarlyAccessRequest
+	if err := s.client.do(ctx, http.MethodPatch, "/v1/early-access-requests/{earlyAccessRequestId}", []string{earlyAccessRequestID}, nil, params, &out, opts, needsClientIP); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ContactService holds the contact operations of the runtime API.
+type ContactService struct {
+	client *Client
+}
+
+// Send: send a contact message to the team from the public landing.
+//
+// POST /v1/contact-messages. Scope: forms.submit. Requires WithClientIP.
+//
+// Errors: 400 CLIENT_IP_REQUIRED, INVALID_REQUEST; 401 UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE; 422 TOPIC_NOT_ALLOWED; 429 RATE_LIMITED.
+func (s *ContactService) Send(ctx context.Context, params ContactSendParams, opts ...RequestOption) (*ContactSendResponse, error) {
+	var out ContactSendResponse
+	if err := s.client.do(ctx, http.MethodPost, "/v1/contact-messages", nil, nil, params, &out, opts, needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -249,9 +414,13 @@ type OrganizationsService struct {
 // For a person with access: their PERSONAL organization is created whenever it is missing while the instance enables ensurePersonalOrganization; otherwise, at their first call, a TEAM when they belong to none and autoCreateOrganization is on (once per account).
 //
 // GET /v1/organizations. Scope: users.act. Requires WithSessionToken.
+//
+// A list: WithLimit and WithCursor page it, the answer's NextCursor leads to the next page.
+//
+// Errors: 400 INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, INSUFFICIENT_SCOPE.
 func (s *OrganizationsService) List(ctx context.Context, opts ...RequestOption) (*OrganizationsListResponse, error) {
 	var out OrganizationsListResponse
-	if err := s.client.do(ctx, http.MethodGet, "/v1/organizations", nil, nil, nil, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodGet, "/v1/organizations", nil, nil, nil, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -262,9 +431,11 @@ func (s *OrganizationsService) List(ctx context.Context, opts ...RequestOption) 
 // A TEAM (named) or the person’s PERSONAL organization, among the kinds the instance enables (ORGANIZATION_KIND_DISABLED otherwise).
 //
 // POST /v1/organizations. Scope: users.act. Requires WithSessionToken.
+//
+// Errors: 400 INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, INSUFFICIENT_SCOPE; 409 ORGANIZATION_KIND_DISABLED, PERSONAL_ORGANIZATION_EXISTS.
 func (s *OrganizationsService) Create(ctx context.Context, params OrganizationsCreateParams, opts ...RequestOption) (*Organization, error) {
 	var out Organization
-	if err := s.client.do(ctx, http.MethodPost, "/v1/organizations", nil, nil, params, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodPost, "/v1/organizations", nil, nil, params, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -272,21 +443,12 @@ func (s *OrganizationsService) Create(ctx context.Context, params OrganizationsC
 
 // Get: an organization, with the signed-in person’s role and permissions.
 //
-// GET /v1/organizations/{id}. Scope: users.act. Requires WithSessionToken.
+// GET /v1/organizations/{organizationId}. Scope: users.act. Requires WithSessionToken.
+//
+// Errors: 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 ORGANIZATION_NOT_FOUND.
 func (s *OrganizationsService) Get(ctx context.Context, organizationID string, opts ...RequestOption) (*Organization, error) {
 	var out Organization
-	if err := s.client.do(ctx, http.MethodGet, "/v1/organizations/{id}", []string{organizationID}, nil, nil, &out, opts); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// Update: rename an organization (organization.update).
-//
-// PATCH /v1/organizations/{id}. Scope: users.act. Requires WithSessionToken.
-func (s *OrganizationsService) Update(ctx context.Context, organizationID string, params OrganizationsUpdateParams, opts ...RequestOption) (*Organization, error) {
-	var out Organization
-	if err := s.client.do(ctx, http.MethodPatch, "/v1/organizations/{id}", []string{organizationID}, nil, params, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodGet, "/v1/organizations/{organizationId}", []string{organizationID}, nil, nil, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -296,19 +458,36 @@ func (s *OrganizationsService) Update(ctx context.Context, organizationID string
 //
 // Logical deletion: the organization disappears for every member.
 //
-// DELETE /v1/organizations/{id}. Scope: users.act. Requires WithSessionToken.
+// DELETE /v1/organizations/{organizationId}. Scope: users.act. Requires WithSessionToken.
+//
+// Errors: 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 ORGANIZATION_NOT_FOUND.
 func (s *OrganizationsService) Delete(ctx context.Context, organizationID string, opts ...RequestOption) error {
-	return s.client.do(ctx, http.MethodDelete, "/v1/organizations/{id}", []string{organizationID}, nil, nil, nil, opts)
+	return s.client.do(ctx, http.MethodDelete, "/v1/organizations/{organizationId}", []string{organizationID}, nil, nil, nil, opts, !needsClientIP)
+}
+
+// Update: rename an organization (organization.update).
+//
+// PATCH /v1/organizations/{organizationId}. Scope: users.act. Requires WithSessionToken.
+//
+// Errors: 400 INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 ORGANIZATION_NOT_FOUND; 409 ORGANIZATION_CONVERSION_REQUIRED.
+func (s *OrganizationsService) Update(ctx context.Context, organizationID string, params OrganizationsUpdateParams, opts ...RequestOption) (*Organization, error) {
+	var out Organization
+	if err := s.client.do(ctx, http.MethodPatch, "/v1/organizations/{organizationId}", []string{organizationID}, nil, params, &out, opts, !needsClientIP); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // ConvertToTeam: convert a PERSONAL organization to a TEAM (organization.update).
 //
 // Explicit and one-way. The organization keeps its id: projects, subscriptions, purchases, credits, usage and billing stay where they are. Needed before inviting.
 //
-// POST /v1/organizations/{id}/convert-to-team. Scope: users.act. Requires WithSessionToken.
+// POST /v1/organizations/{organizationId}/convert-to-team. Scope: users.act. Requires WithSessionToken.
+//
+// Errors: 400 INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 ORGANIZATION_NOT_FOUND; 409 ORGANIZATION_ALREADY_TEAM, ORGANIZATION_KIND_DISABLED.
 func (s *OrganizationsService) ConvertToTeam(ctx context.Context, organizationID string, params OrganizationsConvertToTeamParams, opts ...RequestOption) (*Organization, error) {
 	var out Organization
-	if err := s.client.do(ctx, http.MethodPost, "/v1/organizations/{id}/convert-to-team", []string{organizationID}, nil, params, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodPost, "/v1/organizations/{organizationId}/convert-to-team", []string{organizationID}, nil, params, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -316,23 +495,14 @@ func (s *OrganizationsService) ConvertToTeam(ctx context.Context, organizationID
 
 // ListMembers: members of an organization.
 //
-// GET /v1/organizations/{id}/members. Scope: users.act. Requires WithSessionToken.
+// GET /v1/organizations/{organizationId}/members. Scope: users.act. Requires WithSessionToken.
+//
+// A list: WithLimit and WithCursor page it, the answer's NextCursor leads to the next page.
+//
+// Errors: 400 INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 ORGANIZATION_NOT_FOUND.
 func (s *OrganizationsService) ListMembers(ctx context.Context, organizationID string, opts ...RequestOption) (*OrganizationsListMembersResponse, error) {
 	var out OrganizationsListMembersResponse
-	if err := s.client.do(ctx, http.MethodGet, "/v1/organizations/{id}/members", []string{organizationID}, nil, nil, &out, opts); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ChangeMemberRole: change a member’s role (members.manage).
-//
-// Only owners give or take the owner role; the last owner keeps it (`LAST_OWNER`).
-//
-// PATCH /v1/organizations/{id}/members/{membershipId}. Scope: users.act. Requires WithSessionToken.
-func (s *OrganizationsService) ChangeMemberRole(ctx context.Context, organizationID string, membershipID string, params OrganizationsChangeMemberRoleParams, opts ...RequestOption) (*Member, error) {
-	var out Member
-	if err := s.client.do(ctx, http.MethodPatch, "/v1/organizations/{id}/members/{membershipId}", []string{organizationID, membershipID}, nil, params, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodGet, "/v1/organizations/{organizationId}/members", []string{organizationID}, nil, nil, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -342,17 +512,38 @@ func (s *OrganizationsService) ChangeMemberRole(ctx context.Context, organizatio
 //
 // Only owners remove an owner; the last owner cannot leave (`LAST_OWNER`).
 //
-// DELETE /v1/organizations/{id}/members/{membershipId}. Scope: users.act. Requires WithSessionToken.
+// DELETE /v1/organizations/{organizationId}/members/{membershipId}. Scope: users.act. Requires WithSessionToken.
+//
+// Errors: 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE, OWNER_REQUIRED; 404 MEMBERSHIP_NOT_FOUND, ORGANIZATION_NOT_FOUND; 409 LAST_OWNER.
 func (s *OrganizationsService) RemoveMember(ctx context.Context, organizationID string, membershipID string, opts ...RequestOption) error {
-	return s.client.do(ctx, http.MethodDelete, "/v1/organizations/{id}/members/{membershipId}", []string{organizationID, membershipID}, nil, nil, nil, opts)
+	return s.client.do(ctx, http.MethodDelete, "/v1/organizations/{organizationId}/members/{membershipId}", []string{organizationID, membershipID}, nil, nil, nil, opts, !needsClientIP)
+}
+
+// ChangeMemberRole: change a member’s role (members.manage).
+//
+// Only owners give or take the owner role; the last owner keeps it (`LAST_OWNER`).
+//
+// PATCH /v1/organizations/{organizationId}/members/{membershipId}. Scope: users.act. Requires WithSessionToken.
+//
+// Errors: 400 INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE, OWNER_REQUIRED; 404 MEMBERSHIP_NOT_FOUND, ORGANIZATION_NOT_FOUND, ROLE_NOT_FOUND; 409 LAST_OWNER.
+func (s *OrganizationsService) ChangeMemberRole(ctx context.Context, organizationID string, membershipID string, params OrganizationsChangeMemberRoleParams, opts ...RequestOption) (*Member, error) {
+	var out Member
+	if err := s.client.do(ctx, http.MethodPatch, "/v1/organizations/{organizationId}/members/{membershipId}", []string{organizationID, membershipID}, nil, params, &out, opts, !needsClientIP); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // ListRoles: roles members can be given (organization and project scopes).
 //
-// GET /v1/organizations/{id}/roles. Scope: users.act. Requires WithSessionToken.
+// GET /v1/organizations/{organizationId}/roles. Scope: users.act. Requires WithSessionToken.
+//
+// A list: WithLimit and WithCursor page it, the answer's NextCursor leads to the next page.
+//
+// Errors: 400 INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 ORGANIZATION_NOT_FOUND.
 func (s *OrganizationsService) ListRoles(ctx context.Context, organizationID string, opts ...RequestOption) (*OrganizationsListRolesResponse, error) {
 	var out OrganizationsListRolesResponse
-	if err := s.client.do(ctx, http.MethodGet, "/v1/organizations/{id}/roles", []string{organizationID}, nil, nil, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodGet, "/v1/organizations/{organizationId}/roles", []string{organizationID}, nil, nil, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -362,10 +553,14 @@ func (s *OrganizationsService) ListRoles(ctx context.Context, organizationID str
 //
 // Invitations past their expiry are listed as `expired` until reissued.
 //
-// GET /v1/organizations/{id}/invitations. Scope: users.act. Requires WithSessionToken.
+// GET /v1/organizations/{organizationId}/invitations. Scope: users.act. Requires WithSessionToken.
+//
+// A list: WithLimit and WithCursor page it, the answer's NextCursor leads to the next page.
+//
+// Errors: 400 INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 ORGANIZATION_NOT_FOUND.
 func (s *OrganizationsService) ListInvitations(ctx context.Context, organizationID string, opts ...RequestOption) (*OrganizationsListInvitationsResponse, error) {
 	var out OrganizationsListInvitationsResponse
-	if err := s.client.do(ctx, http.MethodGet, "/v1/organizations/{id}/invitations", []string{organizationID}, nil, nil, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodGet, "/v1/organizations/{organizationId}/invitations", []string{organizationID}, nil, nil, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -375,10 +570,12 @@ func (s *OrganizationsService) ListInvitations(ctx context.Context, organization
 //
 // Emails a link built from `invitationUrlTemplate`, valid 7 days. Inviting an email with a pending invitation sends a new link with the new role. Only owners invite as owner.
 //
-// POST /v1/organizations/{id}/invitations. Scope: users.act. Requires WithSessionToken.
+// POST /v1/organizations/{organizationId}/invitations. Scope: users.act. Requires WithSessionToken.
+//
+// Errors: 400 INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE, OWNER_REQUIRED; 404 INVITATION_NOT_FOUND, ORGANIZATION_NOT_FOUND, ROLE_NOT_FOUND; 409 ALREADY_MEMBER, INVITATION_NOT_PENDING, ORGANIZATION_CONVERSION_REQUIRED; 422 INVITATIONS_NOT_CONFIGURED; 429 RATE_LIMITED.
 func (s *OrganizationsService) Invite(ctx context.Context, organizationID string, params OrganizationsInviteParams, opts ...RequestOption) (*Invitation, error) {
 	var out Invitation
-	if err := s.client.do(ctx, http.MethodPost, "/v1/organizations/{id}/invitations", []string{organizationID}, nil, params, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodPost, "/v1/organizations/{organizationId}/invitations", []string{organizationID}, nil, params, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -386,17 +583,23 @@ func (s *OrganizationsService) Invite(ctx context.Context, organizationID string
 
 // RevokeInvitation: revoke a pending invitation (members.invite).
 //
-// DELETE /v1/organizations/{id}/invitations/{invitationId}. Scope: users.act. Requires WithSessionToken.
+// DELETE /v1/organizations/{organizationId}/invitations/{invitationId}. Scope: users.act. Requires WithSessionToken.
+//
+// Errors: 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 INVITATION_NOT_FOUND, ORGANIZATION_NOT_FOUND; 409 INVITATION_NOT_PENDING.
 func (s *OrganizationsService) RevokeInvitation(ctx context.Context, organizationID string, invitationID string, opts ...RequestOption) error {
-	return s.client.do(ctx, http.MethodDelete, "/v1/organizations/{id}/invitations/{invitationId}", []string{organizationID, invitationID}, nil, nil, nil, opts)
+	return s.client.do(ctx, http.MethodDelete, "/v1/organizations/{organizationId}/invitations/{invitationId}", []string{organizationID, invitationID}, nil, nil, nil, opts, !needsClientIP)
 }
 
 // ListAccessRequests: pending access requests (members.invite).
 //
-// GET /v1/organizations/{id}/access-requests. Scope: users.act. Requires WithSessionToken.
+// GET /v1/organizations/{organizationId}/access-requests. Scope: users.act. Requires WithSessionToken.
+//
+// A list: WithLimit and WithCursor page it, the answer's NextCursor leads to the next page.
+//
+// Errors: 400 INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 ORGANIZATION_NOT_FOUND.
 func (s *OrganizationsService) ListAccessRequests(ctx context.Context, organizationID string, opts ...RequestOption) (*OrganizationsListAccessRequestsResponse, error) {
 	var out OrganizationsListAccessRequestsResponse
-	if err := s.client.do(ctx, http.MethodGet, "/v1/organizations/{id}/access-requests", []string{organizationID}, nil, nil, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodGet, "/v1/organizations/{organizationId}/access-requests", []string{organizationID}, nil, nil, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -406,10 +609,14 @@ func (s *OrganizationsService) ListAccessRequests(ctx context.Context, organizat
 //
 // For a person with access who is not a member. Members holding `members.invite` are emailed a link built from `accessRequestUrlTemplate`. Asking again returns the pending request (200) instead of creating one (201).
 //
-// POST /v1/organizations/{id}/access-requests. Scope: users.act. Requires WithSessionToken.
+// POST /v1/organizations/{organizationId}/access-requests. Scope: users.act. Requires WithSessionToken.
+//
+// WithResponseInfo says whether it was created (201) or replayed (200): ResponseInfo.Created.
+//
+// Errors: 400 INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, INSUFFICIENT_SCOPE; 404 ORGANIZATION_NOT_FOUND; 409 ALREADY_MEMBER; 422 ACCESS_REQUESTS_NOT_CONFIGURED; 429 RATE_LIMITED.
 func (s *OrganizationsService) RequestAccess(ctx context.Context, organizationID string, params OrganizationsRequestAccessParams, opts ...RequestOption) (*AccessRequest, error) {
 	var out AccessRequest
-	if err := s.client.do(ctx, http.MethodPost, "/v1/organizations/{id}/access-requests", []string{organizationID}, nil, params, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodPost, "/v1/organizations/{organizationId}/access-requests", []string{organizationID}, nil, params, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -419,10 +626,12 @@ func (s *OrganizationsService) RequestAccess(ctx context.Context, organizationID
 //
 // The requester becomes a member and is emailed. Only owners give the owner role.
 //
-// POST /v1/organizations/{id}/access-requests/{requestId}/accept. Scope: users.act. Requires WithSessionToken.
+// POST /v1/organizations/{organizationId}/access-requests/{requestId}/accept. Scope: users.act. Requires WithSessionToken.
+//
+// Errors: 400 INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE, OWNER_REQUIRED; 404 ACCESS_REQUEST_NOT_FOUND, ORGANIZATION_NOT_FOUND, ROLE_NOT_FOUND; 409 ACCESS_REQUEST_NOT_PENDING.
 func (s *OrganizationsService) AcceptAccessRequest(ctx context.Context, organizationID string, requestID string, params OrganizationsAcceptAccessRequestParams, opts ...RequestOption) (*AccessRequest, error) {
 	var out AccessRequest
-	if err := s.client.do(ctx, http.MethodPost, "/v1/organizations/{id}/access-requests/{requestId}/accept", []string{organizationID, requestID}, nil, params, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodPost, "/v1/organizations/{organizationId}/access-requests/{requestId}/accept", []string{organizationID, requestID}, nil, params, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -430,10 +639,12 @@ func (s *OrganizationsService) AcceptAccessRequest(ctx context.Context, organiza
 
 // RefuseAccessRequest: refuse an access request (members.invite); the requester is emailed.
 //
-// POST /v1/organizations/{id}/access-requests/{requestId}/refuse. Scope: users.act. Requires WithSessionToken.
+// POST /v1/organizations/{organizationId}/access-requests/{requestId}/refuse. Scope: users.act. Requires WithSessionToken.
+//
+// Errors: 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 ACCESS_REQUEST_NOT_FOUND, ORGANIZATION_NOT_FOUND; 409 ACCESS_REQUEST_NOT_PENDING.
 func (s *OrganizationsService) RefuseAccessRequest(ctx context.Context, organizationID string, requestID string, opts ...RequestOption) (*AccessRequest, error) {
 	var out AccessRequest
-	if err := s.client.do(ctx, http.MethodPost, "/v1/organizations/{id}/access-requests/{requestId}/refuse", []string{organizationID, requestID}, nil, nil, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodPost, "/v1/organizations/{organizationId}/access-requests/{requestId}/refuse", []string{organizationID, requestID}, nil, nil, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -441,9 +652,11 @@ func (s *OrganizationsService) RefuseAccessRequest(ctx context.Context, organiza
 
 // CancelAccessRequest: cancel the own pending access request.
 //
-// DELETE /v1/organizations/{id}/access-requests/{requestId}. Scope: users.act. Requires WithSessionToken.
+// DELETE /v1/organizations/{organizationId}/access-requests/{requestId}. Scope: users.act. Requires WithSessionToken.
+//
+// Errors: 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE; 404 ACCESS_REQUEST_NOT_FOUND, ORGANIZATION_NOT_FOUND; 409 ACCESS_REQUEST_NOT_PENDING.
 func (s *OrganizationsService) CancelAccessRequest(ctx context.Context, organizationID string, requestID string, opts ...RequestOption) error {
-	return s.client.do(ctx, http.MethodDelete, "/v1/organizations/{id}/access-requests/{requestId}", []string{organizationID, requestID}, nil, nil, nil, opts)
+	return s.client.do(ctx, http.MethodDelete, "/v1/organizations/{organizationId}/access-requests/{requestId}", []string{organizationID, requestID}, nil, nil, nil, opts, !needsClientIP)
 }
 
 // InvitationsService holds the invitations operations of the runtime API.
@@ -454,9 +667,13 @@ type InvitationsService struct {
 // List: pending invitations sent to the signed-in person’s email address.
 //
 // GET /v1/invitations. Scope: users.act. Requires WithSessionToken.
+//
+// A list: WithLimit and WithCursor page it, the answer's NextCursor leads to the next page.
+//
+// Errors: 400 INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE.
 func (s *InvitationsService) List(ctx context.Context, opts ...RequestOption) (*InvitationsListResponse, error) {
 	var out InvitationsListResponse
-	if err := s.client.do(ctx, http.MethodGet, "/v1/invitations", nil, nil, nil, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodGet, "/v1/invitations", nil, nil, nil, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -467,9 +684,11 @@ func (s *InvitationsService) List(ctx context.Context, opts ...RequestOption) (*
 // Accepted, declined, revoked and expired invitations are still described.
 //
 // POST /v1/invitations/inspect. Scope: users.act.
+//
+// Errors: 400 INVALID_REQUEST; 401 UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE; 404 INVITATION_NOT_FOUND.
 func (s *InvitationsService) Inspect(ctx context.Context, params InvitationsInspectParams, opts ...RequestOption) (*Invitation, error) {
 	var out Invitation
-	if err := s.client.do(ctx, http.MethodPost, "/v1/invitations/inspect", nil, nil, params, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodPost, "/v1/invitations/inspect", nil, nil, params, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -480,9 +699,11 @@ func (s *InvitationsService) Inspect(ctx context.Context, params InvitationsInsp
 // Attaches the account to the organization. A person on the waitlist gets access when the instance enables `invitationsGrantAccess`, `ACCESS_PENDING` otherwise.
 //
 // POST /v1/invitations/accept. Scope: users.act. Requires WithSessionToken.
+//
+// Errors: 400 INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, INSUFFICIENT_SCOPE, INVITATION_EMAIL_MISMATCH; 404 INVITATION_NOT_FOUND; 409 INVITATION_NOT_PENDING.
 func (s *InvitationsService) Accept(ctx context.Context, params InvitationsAcceptParams, opts ...RequestOption) (*Organization, error) {
 	var out Organization
-	if err := s.client.do(ctx, http.MethodPost, "/v1/invitations/accept", nil, nil, params, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodPost, "/v1/invitations/accept", nil, nil, params, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -492,10 +713,12 @@ func (s *InvitationsService) Accept(ctx context.Context, params InvitationsAccep
 //
 // For an invitation of the signed-in person’s own list (`GET /v1/invitations`), without the emailed link: an "accept" button, a command line. The person’s email address must be verified (`EMAIL_NOT_VERIFIED` otherwise) and equal to the invitation’s. An invitation sent to another address is not found, like an unknown id. Same effect as accepting with the link: the membership, `ACCESS_PENDING` for a person on the waitlist unless the instance enables `invitationsGrantAccess`, `INVITATION_NOT_PENDING` once accepted, declined, revoked or expired (`details.status`).
 //
-// POST /v1/invitations/{id}/accept. Scope: users.act. Requires WithSessionToken.
+// POST /v1/invitations/{invitationId}/accept. Scope: users.act. Requires WithSessionToken.
+//
+// Errors: 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, EMAIL_NOT_VERIFIED, INSUFFICIENT_SCOPE; 404 INVITATION_NOT_FOUND; 409 INVITATION_NOT_PENDING.
 func (s *InvitationsService) AcceptById(ctx context.Context, invitationID string, opts ...RequestOption) (*Organization, error) {
 	var out Organization
-	if err := s.client.do(ctx, http.MethodPost, "/v1/invitations/{id}/accept", []string{invitationID}, nil, nil, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodPost, "/v1/invitations/{invitationId}/accept", []string{invitationID}, nil, nil, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -504,8 +727,10 @@ func (s *InvitationsService) AcceptById(ctx context.Context, invitationID string
 // Decline: decline an invitation sent to the signed-in person’s email address.
 //
 // POST /v1/invitations/decline. Scope: users.act. Requires WithSessionToken.
+//
+// Errors: 400 INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE, INVITATION_EMAIL_MISMATCH; 404 INVITATION_NOT_FOUND; 409 INVITATION_NOT_PENDING.
 func (s *InvitationsService) Decline(ctx context.Context, params InvitationsDeclineParams, opts ...RequestOption) error {
-	return s.client.do(ctx, http.MethodPost, "/v1/invitations/decline", nil, nil, params, nil, opts)
+	return s.client.do(ctx, http.MethodPost, "/v1/invitations/decline", nil, nil, params, nil, opts, !needsClientIP)
 }
 
 // DirectoryService holds the directory operations of the runtime API.
@@ -517,10 +742,12 @@ type DirectoryService struct {
 //
 // A deleted organization is not found: after a missed `organization.deleted` event, a 404 here says so.
 //
-// GET /v1/directory/organizations/{id}. Scope: organizations.read.
+// GET /v1/directory/organizations/{organizationId}. Scope: organizations.read.
+//
+// Errors: 401 UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE; 404 ORGANIZATION_NOT_FOUND.
 func (s *DirectoryService) GetOrganization(ctx context.Context, organizationID string, opts ...RequestOption) (*DirectoryGetOrganizationResponse, error) {
 	var out DirectoryGetOrganizationResponse
-	if err := s.client.do(ctx, http.MethodGet, "/v1/directory/organizations/{id}", []string{organizationID}, nil, nil, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodGet, "/v1/directory/organizations/{organizationId}", []string{organizationID}, nil, nil, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -528,10 +755,14 @@ func (s *DirectoryService) GetOrganization(ctx context.Context, organizationID s
 
 // ListMembers: members of an organization with their roles, without a person.
 //
-// GET /v1/directory/organizations/{id}/members. Scope: organizations.read.
+// GET /v1/directory/organizations/{organizationId}/members. Scope: organizations.read.
+//
+// A list: WithLimit and WithCursor page it, the answer's NextCursor leads to the next page.
+//
+// Errors: 400 INVALID_REQUEST; 401 UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE; 404 ORGANIZATION_NOT_FOUND.
 func (s *DirectoryService) ListMembers(ctx context.Context, organizationID string, opts ...RequestOption) (*DirectoryListMembersResponse, error) {
 	var out DirectoryListMembersResponse
-	if err := s.client.do(ctx, http.MethodGet, "/v1/directory/organizations/{id}/members", []string{organizationID}, nil, nil, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodGet, "/v1/directory/organizations/{organizationId}/members", []string{organizationID}, nil, nil, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -541,10 +772,14 @@ func (s *DirectoryService) ListMembers(ctx context.Context, organizationID strin
 //
 // Expired ones included, reported as `expired`. Never the link token.
 //
-// GET /v1/directory/organizations/{id}/invitations. Scope: organizations.read.
+// GET /v1/directory/organizations/{organizationId}/invitations. Scope: organizations.read.
+//
+// A list: WithLimit and WithCursor page it, the answer's NextCursor leads to the next page.
+//
+// Errors: 400 INVALID_REQUEST; 401 UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE; 404 ORGANIZATION_NOT_FOUND.
 func (s *DirectoryService) ListInvitations(ctx context.Context, organizationID string, opts ...RequestOption) (*DirectoryListInvitationsResponse, error) {
 	var out DirectoryListInvitationsResponse
-	if err := s.client.do(ctx, http.MethodGet, "/v1/directory/organizations/{id}/invitations", []string{organizationID}, nil, nil, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodGet, "/v1/directory/organizations/{organizationId}/invitations", []string{organizationID}, nil, nil, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -553,9 +788,13 @@ func (s *DirectoryService) ListInvitations(ctx context.Context, organizationID s
 // ListAccountOrganizations: the organizations an account belongs to, with its role in each, without a person.
 //
 // GET /v1/directory/accounts/{accountId}/organizations. Scope: organizations.read.
+//
+// A list: WithLimit and WithCursor page it, the answer's NextCursor leads to the next page.
+//
+// Errors: 400 INVALID_REQUEST; 401 UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE; 404 ACCOUNT_NOT_FOUND.
 func (s *DirectoryService) ListAccountOrganizations(ctx context.Context, accountID string, opts ...RequestOption) (*DirectoryListAccountOrganizationsResponse, error) {
 	var out DirectoryListAccountOrganizationsResponse
-	if err := s.client.do(ctx, http.MethodGet, "/v1/directory/accounts/{accountId}/organizations", []string{accountID}, nil, nil, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodGet, "/v1/directory/accounts/{accountId}/organizations", []string{accountID}, nil, nil, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -570,10 +809,14 @@ type ProjectsService struct {
 //
 // Members see the projects visible to the organization, and restricted ones they are in (all of them with `projects.view_all`); guests see only the projects shared with them. Most recently changed first.
 //
-// GET /v1/organizations/{id}/projects. Scope: projects.read. Requires WithSessionToken.
+// GET /v1/organizations/{organizationId}/projects. Scope: projects.read. Requires WithSessionToken.
+//
+// A list: WithLimit and WithCursor page it, the answer's NextCursor leads to the next page.
+//
+// Errors: 400 INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, INSUFFICIENT_SCOPE; 404 ORGANIZATION_NOT_FOUND.
 func (s *ProjectsService) List(ctx context.Context, organizationID string, opts ...RequestOption) (*ProjectsListResponse, error) {
 	var out ProjectsListResponse
-	if err := s.client.do(ctx, http.MethodGet, "/v1/organizations/{id}/projects", []string{organizationID}, nil, nil, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodGet, "/v1/organizations/{organizationId}/projects", []string{organizationID}, nil, nil, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -583,10 +826,12 @@ func (s *ProjectsService) List(ctx context.Context, organizationID string, opts 
 //
 // The creator becomes a project member with the editor role.
 //
-// POST /v1/organizations/{id}/projects. Scope: projects.write. Requires WithSessionToken.
+// POST /v1/organizations/{organizationId}/projects. Scope: projects.write. Requires WithSessionToken.
+//
+// Errors: 400 INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 ORGANIZATION_NOT_FOUND.
 func (s *ProjectsService) Create(ctx context.Context, organizationID string, params ProjectsCreateParams, opts ...RequestOption) (*Project, error) {
 	var out Project
-	if err := s.client.do(ctx, http.MethodPost, "/v1/organizations/{id}/projects", []string{organizationID}, nil, params, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodPost, "/v1/organizations/{organizationId}/projects", []string{organizationID}, nil, params, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -595,9 +840,13 @@ func (s *ProjectsService) Create(ctx context.Context, organizationID string, par
 // ListShared: projects shared with the signed-in person in organizations they are not a member of.
 //
 // GET /v1/projects/shared. Scope: projects.read. Requires WithSessionToken.
+//
+// A list: WithLimit and WithCursor page it, the answer's NextCursor leads to the next page.
+//
+// Errors: 400 INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, INSUFFICIENT_SCOPE.
 func (s *ProjectsService) ListShared(ctx context.Context, opts ...RequestOption) (*ProjectsListSharedResponse, error) {
 	var out ProjectsListSharedResponse
-	if err := s.client.do(ctx, http.MethodGet, "/v1/projects/shared", nil, nil, nil, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodGet, "/v1/projects/shared", nil, nil, nil, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -608,22 +857,11 @@ func (s *ProjectsService) ListShared(ctx context.Context, opts ...RequestOption)
 // Checked on every opening of the project.
 //
 // GET /v1/projects/{projectId}. Scope: projects.read. Requires WithSessionToken.
+//
+// Errors: 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 PROJECT_NOT_FOUND.
 func (s *ProjectsService) Get(ctx context.Context, projectID string, opts ...RequestOption) (*Project, error) {
 	var out Project
-	if err := s.client.do(ctx, http.MethodGet, "/v1/projects/{projectId}", []string{projectID}, nil, nil, &out, opts); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// Update: change a project.
-//
-// Name, external reference and metadata need `project.edit`; the visibility needs `project.share`.
-//
-// PATCH /v1/projects/{projectId}. Scope: projects.write. Requires WithSessionToken.
-func (s *ProjectsService) Update(ctx context.Context, projectID string, params ProjectsUpdateParams, opts ...RequestOption) (*Project, error) {
-	var out Project
-	if err := s.client.do(ctx, http.MethodPatch, "/v1/projects/{projectId}", []string{projectID}, nil, params, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodGet, "/v1/projects/{projectId}", []string{projectID}, nil, nil, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -634,30 +872,55 @@ func (s *ProjectsService) Update(ctx context.Context, projectID string, params P
 // Logical deletion: the project disappears everywhere.
 //
 // DELETE /v1/projects/{projectId}. Scope: projects.write. Requires WithSessionToken.
+//
+// Errors: 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 PROJECT_NOT_FOUND.
 func (s *ProjectsService) Delete(ctx context.Context, projectID string, opts ...RequestOption) error {
-	return s.client.do(ctx, http.MethodDelete, "/v1/projects/{projectId}", []string{projectID}, nil, nil, nil, opts)
+	return s.client.do(ctx, http.MethodDelete, "/v1/projects/{projectId}", []string{projectID}, nil, nil, nil, opts, !needsClientIP)
+}
+
+// Update: change a project.
+//
+// Name, external reference and metadata need `project.edit`; the visibility needs `project.share`.
+//
+// PATCH /v1/projects/{projectId}. Scope: projects.write. Requires WithSessionToken.
+//
+// Errors: 400 INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 PROJECT_NOT_FOUND.
+func (s *ProjectsService) Update(ctx context.Context, projectID string, params ProjectsUpdateParams, opts ...RequestOption) (*Project, error) {
+	var out Project
+	if err := s.client.do(ctx, http.MethodPatch, "/v1/projects/{projectId}", []string{projectID}, nil, params, &out, opts, !needsClientIP); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // Pin: pin a project for the signed-in person.
 //
 // PUT /v1/projects/{projectId}/pin. Scope: projects.write. Requires WithSessionToken.
+//
+// Errors: 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 PROJECT_NOT_FOUND.
 func (s *ProjectsService) Pin(ctx context.Context, projectID string, opts ...RequestOption) error {
-	return s.client.do(ctx, http.MethodPut, "/v1/projects/{projectId}/pin", []string{projectID}, nil, nil, nil, opts)
+	return s.client.do(ctx, http.MethodPut, "/v1/projects/{projectId}/pin", []string{projectID}, nil, nil, nil, opts, !needsClientIP)
 }
 
 // Unpin: unpin a project for the signed-in person.
 //
 // DELETE /v1/projects/{projectId}/pin. Scope: projects.write. Requires WithSessionToken.
+//
+// Errors: 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 PROJECT_NOT_FOUND.
 func (s *ProjectsService) Unpin(ctx context.Context, projectID string, opts ...RequestOption) error {
-	return s.client.do(ctx, http.MethodDelete, "/v1/projects/{projectId}/pin", []string{projectID}, nil, nil, nil, opts)
+	return s.client.do(ctx, http.MethodDelete, "/v1/projects/{projectId}/pin", []string{projectID}, nil, nil, nil, opts, !needsClientIP)
 }
 
 // ListMembers: people the project is shared with.
 //
 // GET /v1/projects/{projectId}/members. Scope: projects.read. Requires WithSessionToken.
+//
+// A list: WithLimit and WithCursor page it, the answer's NextCursor leads to the next page.
+//
+// Errors: 400 INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 PROJECT_NOT_FOUND.
 func (s *ProjectsService) ListMembers(ctx context.Context, projectID string, opts ...RequestOption) (*ProjectsListMembersResponse, error) {
 	var out ProjectsListMembersResponse
-	if err := s.client.do(ctx, http.MethodGet, "/v1/projects/{projectId}/members", []string{projectID}, nil, nil, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodGet, "/v1/projects/{projectId}/members", []string{projectID}, nil, nil, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -668,20 +931,11 @@ func (s *ProjectsService) ListMembers(ctx context.Context, projectID string, opt
 // People outside the organization are invited instead (`NOT_ORGANIZATION_MEMBER`).
 //
 // POST /v1/projects/{projectId}/members. Scope: projects.write. Requires WithSessionToken.
+//
+// Errors: 400 INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 PROJECT_NOT_FOUND, ROLE_NOT_FOUND; 409 ALREADY_PROJECT_MEMBER; 422 NOT_ORGANIZATION_MEMBER.
 func (s *ProjectsService) AddMember(ctx context.Context, projectID string, params ProjectsAddMemberParams, opts ...RequestOption) (*ProjectMember, error) {
 	var out ProjectMember
-	if err := s.client.do(ctx, http.MethodPost, "/v1/projects/{projectId}/members", []string{projectID}, nil, params, &out, opts); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ChangeMemberRole: change a project member’s role (project.share).
-//
-// PATCH /v1/projects/{projectId}/members/{memberId}. Scope: projects.write. Requires WithSessionToken.
-func (s *ProjectsService) ChangeMemberRole(ctx context.Context, projectID string, memberID string, params ProjectsChangeMemberRoleParams, opts ...RequestOption) (*ProjectMember, error) {
-	var out ProjectMember
-	if err := s.client.do(ctx, http.MethodPatch, "/v1/projects/{projectId}/members/{memberId}", []string{projectID, memberID}, nil, params, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodPost, "/v1/projects/{projectId}/members", []string{projectID}, nil, params, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -690,16 +944,35 @@ func (s *ProjectsService) ChangeMemberRole(ctx context.Context, projectID string
 // RemoveMember: remove someone from a project (project.share), or leave it.
 //
 // DELETE /v1/projects/{projectId}/members/{memberId}. Scope: projects.write. Requires WithSessionToken.
+//
+// Errors: 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 PROJECT_MEMBER_NOT_FOUND, PROJECT_NOT_FOUND.
 func (s *ProjectsService) RemoveMember(ctx context.Context, projectID string, memberID string, opts ...RequestOption) error {
-	return s.client.do(ctx, http.MethodDelete, "/v1/projects/{projectId}/members/{memberId}", []string{projectID, memberID}, nil, nil, nil, opts)
+	return s.client.do(ctx, http.MethodDelete, "/v1/projects/{projectId}/members/{memberId}", []string{projectID, memberID}, nil, nil, nil, opts, !needsClientIP)
+}
+
+// ChangeMemberRole: change a project member’s role (project.share).
+//
+// PATCH /v1/projects/{projectId}/members/{memberId}. Scope: projects.write. Requires WithSessionToken.
+//
+// Errors: 400 INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 PROJECT_MEMBER_NOT_FOUND, PROJECT_NOT_FOUND, ROLE_NOT_FOUND.
+func (s *ProjectsService) ChangeMemberRole(ctx context.Context, projectID string, memberID string, params ProjectsChangeMemberRoleParams, opts ...RequestOption) (*ProjectMember, error) {
+	var out ProjectMember
+	if err := s.client.do(ctx, http.MethodPatch, "/v1/projects/{projectId}/members/{memberId}", []string{projectID, memberID}, nil, params, &out, opts, !needsClientIP); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // ListInvitations: pending invitations of the project (project.share).
 //
 // GET /v1/projects/{projectId}/invitations. Scope: projects.read. Requires WithSessionToken.
+//
+// A list: WithLimit and WithCursor page it, the answer's NextCursor leads to the next page.
+//
+// Errors: 400 INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 PROJECT_NOT_FOUND.
 func (s *ProjectsService) ListInvitations(ctx context.Context, projectID string, opts ...RequestOption) (*ProjectsListInvitationsResponse, error) {
 	var out ProjectsListInvitationsResponse
-	if err := s.client.do(ctx, http.MethodGet, "/v1/projects/{projectId}/invitations", []string{projectID}, nil, nil, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodGet, "/v1/projects/{projectId}/invitations", []string{projectID}, nil, nil, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -710,9 +983,11 @@ func (s *ProjectsService) ListInvitations(ctx context.Context, projectID string,
 // The way to share a project with someone outside the organization. Emails a link built from the project `invitationUrlTemplate`, valid 7 days; inviting an email with a pending invitation sends a new link with the new role.
 //
 // POST /v1/projects/{projectId}/invitations. Scope: projects.write. Requires WithSessionToken.
+//
+// Errors: 400 INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 INVITATION_NOT_FOUND, PROJECT_NOT_FOUND, ROLE_NOT_FOUND; 409 ALREADY_PROJECT_MEMBER, INVITATION_NOT_PENDING, ORGANIZATION_CONVERSION_REQUIRED; 422 INVITATIONS_NOT_CONFIGURED; 429 RATE_LIMITED.
 func (s *ProjectsService) Invite(ctx context.Context, projectID string, params ProjectsInviteParams, opts ...RequestOption) (*ProjectInvitation, error) {
 	var out ProjectInvitation
-	if err := s.client.do(ctx, http.MethodPost, "/v1/projects/{projectId}/invitations", []string{projectID}, nil, params, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodPost, "/v1/projects/{projectId}/invitations", []string{projectID}, nil, params, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -721,16 +996,22 @@ func (s *ProjectsService) Invite(ctx context.Context, projectID string, params P
 // RevokeInvitation: revoke a pending project invitation (project.share).
 //
 // DELETE /v1/projects/{projectId}/invitations/{invitationId}. Scope: projects.write. Requires WithSessionToken.
+//
+// Errors: 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 INVITATION_NOT_FOUND, PROJECT_NOT_FOUND; 409 INVITATION_NOT_PENDING.
 func (s *ProjectsService) RevokeInvitation(ctx context.Context, projectID string, invitationID string, opts ...RequestOption) error {
-	return s.client.do(ctx, http.MethodDelete, "/v1/projects/{projectId}/invitations/{invitationId}", []string{projectID, invitationID}, nil, nil, nil, opts)
+	return s.client.do(ctx, http.MethodDelete, "/v1/projects/{projectId}/invitations/{invitationId}", []string{projectID, invitationID}, nil, nil, nil, opts, !needsClientIP)
 }
 
 // ListAccessRequests: pending access requests of the project (project.share).
 //
 // GET /v1/projects/{projectId}/access-requests. Scope: projects.read. Requires WithSessionToken.
+//
+// A list: WithLimit and WithCursor page it, the answer's NextCursor leads to the next page.
+//
+// Errors: 400 INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 PROJECT_NOT_FOUND.
 func (s *ProjectsService) ListAccessRequests(ctx context.Context, projectID string, opts ...RequestOption) (*ProjectsListAccessRequestsResponse, error) {
 	var out ProjectsListAccessRequestsResponse
-	if err := s.client.do(ctx, http.MethodGet, "/v1/projects/{projectId}/access-requests", []string{projectID}, nil, nil, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodGet, "/v1/projects/{projectId}/access-requests", []string{projectID}, nil, nil, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -741,9 +1022,13 @@ func (s *ProjectsService) ListAccessRequests(ctx context.Context, projectID stri
 // For a person with access who cannot see the project (`ALREADY_HAS_ACCESS` otherwise). People holding `project.share` are emailed a link built from the project `accessRequestUrlTemplate`. Asking again returns the pending request (200) instead of creating one (201).
 //
 // POST /v1/projects/{projectId}/access-requests. Scope: projects.write. Requires WithSessionToken.
+//
+// WithResponseInfo says whether it was created (201) or replayed (200): ResponseInfo.Created.
+//
+// Errors: 400 INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, INSUFFICIENT_SCOPE; 404 PROJECT_NOT_FOUND; 409 ALREADY_HAS_ACCESS; 422 ACCESS_REQUESTS_NOT_CONFIGURED; 429 RATE_LIMITED.
 func (s *ProjectsService) RequestAccess(ctx context.Context, projectID string, params ProjectsRequestAccessParams, opts ...RequestOption) (*ProjectAccessRequest, error) {
 	var out ProjectAccessRequest
-	if err := s.client.do(ctx, http.MethodPost, "/v1/projects/{projectId}/access-requests", []string{projectID}, nil, params, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodPost, "/v1/projects/{projectId}/access-requests", []string{projectID}, nil, params, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -754,9 +1039,11 @@ func (s *ProjectsService) RequestAccess(ctx context.Context, projectID string, p
 // The requester becomes a project member and is emailed.
 //
 // POST /v1/projects/{projectId}/access-requests/{requestId}/accept. Scope: projects.write. Requires WithSessionToken.
+//
+// Errors: 400 INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 ACCESS_REQUEST_NOT_FOUND, PROJECT_NOT_FOUND, ROLE_NOT_FOUND; 409 ACCESS_REQUEST_NOT_PENDING.
 func (s *ProjectsService) AcceptAccessRequest(ctx context.Context, projectID string, requestID string, params ProjectsAcceptAccessRequestParams, opts ...RequestOption) (*ProjectAccessRequest, error) {
 	var out ProjectAccessRequest
-	if err := s.client.do(ctx, http.MethodPost, "/v1/projects/{projectId}/access-requests/{requestId}/accept", []string{projectID, requestID}, nil, params, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodPost, "/v1/projects/{projectId}/access-requests/{requestId}/accept", []string{projectID, requestID}, nil, params, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -765,9 +1052,11 @@ func (s *ProjectsService) AcceptAccessRequest(ctx context.Context, projectID str
 // RefuseAccessRequest: refuse a project access request (project.share); the requester is emailed.
 //
 // POST /v1/projects/{projectId}/access-requests/{requestId}/refuse. Scope: projects.write. Requires WithSessionToken.
+//
+// Errors: 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 ACCESS_REQUEST_NOT_FOUND, PROJECT_NOT_FOUND; 409 ACCESS_REQUEST_NOT_PENDING.
 func (s *ProjectsService) RefuseAccessRequest(ctx context.Context, projectID string, requestID string, opts ...RequestOption) (*ProjectAccessRequest, error) {
 	var out ProjectAccessRequest
-	if err := s.client.do(ctx, http.MethodPost, "/v1/projects/{projectId}/access-requests/{requestId}/refuse", []string{projectID, requestID}, nil, nil, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodPost, "/v1/projects/{projectId}/access-requests/{requestId}/refuse", []string{projectID, requestID}, nil, nil, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -776,8 +1065,10 @@ func (s *ProjectsService) RefuseAccessRequest(ctx context.Context, projectID str
 // CancelAccessRequest: cancel the own pending project access request.
 //
 // DELETE /v1/projects/{projectId}/access-requests/{requestId}. Scope: projects.write. Requires WithSessionToken.
+//
+// Errors: 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE; 404 ACCESS_REQUEST_NOT_FOUND, PROJECT_NOT_FOUND; 409 ACCESS_REQUEST_NOT_PENDING.
 func (s *ProjectsService) CancelAccessRequest(ctx context.Context, projectID string, requestID string, opts ...RequestOption) error {
-	return s.client.do(ctx, http.MethodDelete, "/v1/projects/{projectId}/access-requests/{requestId}", []string{projectID, requestID}, nil, nil, nil, opts)
+	return s.client.do(ctx, http.MethodDelete, "/v1/projects/{projectId}/access-requests/{requestId}", []string{projectID, requestID}, nil, nil, nil, opts, !needsClientIP)
 }
 
 // ProjectInvitationsService holds the project invitations operations of the runtime API.
@@ -788,9 +1079,13 @@ type ProjectInvitationsService struct {
 // List: pending project invitations sent to the signed-in person’s email.
 //
 // GET /v1/project-invitations. Scope: projects.read. Requires WithSessionToken.
+//
+// A list: WithLimit and WithCursor page it, the answer's NextCursor leads to the next page.
+//
+// Errors: 400 INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE.
 func (s *ProjectInvitationsService) List(ctx context.Context, opts ...RequestOption) (*ProjectInvitationsListResponse, error) {
 	var out ProjectInvitationsListResponse
-	if err := s.client.do(ctx, http.MethodGet, "/v1/project-invitations", nil, nil, nil, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodGet, "/v1/project-invitations", nil, nil, nil, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -801,9 +1096,11 @@ func (s *ProjectInvitationsService) List(ctx context.Context, opts ...RequestOpt
 // Accepted, declined, revoked and expired invitations are still described.
 //
 // POST /v1/project-invitations/inspect. Scope: projects.write.
+//
+// Errors: 400 INVALID_REQUEST; 401 UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE; 404 INVITATION_NOT_FOUND.
 func (s *ProjectInvitationsService) Inspect(ctx context.Context, params ProjectInvitationsInspectParams, opts ...RequestOption) (*ProjectInvitation, error) {
 	var out ProjectInvitation
-	if err := s.client.do(ctx, http.MethodPost, "/v1/project-invitations/inspect", nil, nil, params, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodPost, "/v1/project-invitations/inspect", nil, nil, params, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -814,9 +1111,11 @@ func (s *ProjectInvitationsService) Inspect(ctx context.Context, params ProjectI
 // Adds the account to the project. A person on the waitlist gets access when the instance enables the project `invitationsGrantAccess`, `ACCESS_PENDING` otherwise.
 //
 // POST /v1/project-invitations/accept. Scope: projects.write. Requires WithSessionToken.
+//
+// Errors: 400 INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE, INVITATION_EMAIL_MISMATCH; 404 INVITATION_NOT_FOUND, PROJECT_NOT_FOUND; 409 INVITATION_NOT_PENDING.
 func (s *ProjectInvitationsService) Accept(ctx context.Context, params ProjectInvitationsAcceptParams, opts ...RequestOption) (*Project, error) {
 	var out Project
-	if err := s.client.do(ctx, http.MethodPost, "/v1/project-invitations/accept", nil, nil, params, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodPost, "/v1/project-invitations/accept", nil, nil, params, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -825,8 +1124,10 @@ func (s *ProjectInvitationsService) Accept(ctx context.Context, params ProjectIn
 // Decline: decline a project invitation sent to the signed-in person’s email.
 //
 // POST /v1/project-invitations/decline. Scope: projects.write. Requires WithSessionToken.
+//
+// Errors: 400 INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE, INVITATION_EMAIL_MISMATCH; 404 INVITATION_NOT_FOUND; 409 INVITATION_NOT_PENDING.
 func (s *ProjectInvitationsService) Decline(ctx context.Context, params ProjectInvitationsDeclineParams, opts ...RequestOption) error {
-	return s.client.do(ctx, http.MethodPost, "/v1/project-invitations/decline", nil, nil, params, nil, opts)
+	return s.client.do(ctx, http.MethodPost, "/v1/project-invitations/decline", nil, nil, params, nil, opts, !needsClientIP)
 }
 
 // CatalogService holds the catalog operations of the runtime API.
@@ -858,9 +1159,13 @@ func (q CatalogListProductsQuery) values() url.Values {
 // Prices resolve per cadence: the market price, else the default price in the market currency. Products without any resolved price are left out.
 //
 // GET /v1/catalog/products. Scope: catalog.read.
+//
+// A list: WithLimit and WithCursor page it, the answer's NextCursor leads to the next page.
+//
+// Errors: 400 INVALID_REQUEST; 401 UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE; 404 MARKET_NOT_FOUND.
 func (s *CatalogService) ListProducts(ctx context.Context, query CatalogListProductsQuery, opts ...RequestOption) (*CatalogListProductsResponse, error) {
 	var out CatalogListProductsResponse
-	if err := s.client.do(ctx, http.MethodGet, "/v1/catalog/products", nil, query.values(), nil, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodGet, "/v1/catalog/products", nil, query.values(), nil, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -888,9 +1193,11 @@ func (q CatalogGetProductQuery) values() url.Values {
 // GetProduct: one product as available on a market, described in a locale.
 //
 // GET /v1/catalog/products/{key}. Scope: catalog.read.
+//
+// Errors: 400 INVALID_REQUEST; 401 UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE; 404 MARKET_NOT_FOUND, PRODUCT_NOT_FOUND.
 func (s *CatalogService) GetProduct(ctx context.Context, key string, query CatalogGetProductQuery, opts ...RequestOption) (*Product, error) {
 	var out Product
-	if err := s.client.do(ctx, http.MethodGet, "/v1/catalog/products/{key}", []string{key}, query.values(), nil, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodGet, "/v1/catalog/products/{key}", []string{key}, query.values(), nil, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -905,10 +1212,12 @@ type CommerceService struct {
 //
 // Combined from its plan and add-ons. Pilo enforces only entitlements on its own resources; your backend enforces the others.
 //
-// GET /v1/organizations/{id}/entitlements. Scope: billing.read. Requires WithSessionToken.
+// GET /v1/organizations/{organizationId}/entitlements. Scope: billing.read. Requires WithSessionToken.
+//
+// Errors: 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 ORGANIZATION_NOT_FOUND.
 func (s *CommerceService) GetEntitlements(ctx context.Context, organizationID string, opts ...RequestOption) (*CommerceGetEntitlementsResponse, error) {
 	var out CommerceGetEntitlementsResponse
-	if err := s.client.do(ctx, http.MethodGet, "/v1/organizations/{id}/entitlements", []string{organizationID}, nil, nil, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodGet, "/v1/organizations/{organizationId}/entitlements", []string{organizationID}, nil, nil, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -916,10 +1225,14 @@ func (s *CommerceService) GetEntitlements(ctx context.Context, organizationID st
 
 // ListSubscriptions: live subscriptions of the organization (billing.manage).
 //
-// GET /v1/organizations/{id}/subscriptions. Scope: billing.read. Requires WithSessionToken.
+// GET /v1/organizations/{organizationId}/subscriptions. Scope: billing.read. Requires WithSessionToken.
+//
+// A list: WithLimit and WithCursor page it, the answer's NextCursor leads to the next page.
+//
+// Errors: 400 INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 ORGANIZATION_NOT_FOUND.
 func (s *CommerceService) ListSubscriptions(ctx context.Context, organizationID string, opts ...RequestOption) (*CommerceListSubscriptionsResponse, error) {
 	var out CommerceListSubscriptionsResponse
-	if err := s.client.do(ctx, http.MethodGet, "/v1/organizations/{id}/subscriptions", []string{organizationID}, nil, nil, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodGet, "/v1/organizations/{organizationId}/subscriptions", []string{organizationID}, nil, nil, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -927,10 +1240,14 @@ func (s *CommerceService) ListSubscriptions(ctx context.Context, organizationID 
 
 // ListPurchases: one-time purchases of the organization (billing.manage).
 //
-// GET /v1/organizations/{id}/purchases. Scope: billing.read. Requires WithSessionToken.
+// GET /v1/organizations/{organizationId}/purchases. Scope: billing.read. Requires WithSessionToken.
+//
+// A list: WithLimit and WithCursor page it, the answer's NextCursor leads to the next page.
+//
+// Errors: 400 INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 ORGANIZATION_NOT_FOUND.
 func (s *CommerceService) ListPurchases(ctx context.Context, organizationID string, opts ...RequestOption) (*CommerceListPurchasesResponse, error) {
 	var out CommerceListPurchasesResponse
-	if err := s.client.do(ctx, http.MethodGet, "/v1/organizations/{id}/purchases", []string{organizationID}, nil, nil, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodGet, "/v1/organizations/{organizationId}/purchases", []string{organizationID}, nil, nil, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -940,104 +1257,14 @@ func (s *CommerceService) ListPurchases(ctx context.Context, organizationID stri
 //
 // Credits and included meter quantities granted for the current periods.
 //
-// GET /v1/organizations/{id}/allocations. Scope: billing.read. Requires WithSessionToken.
+// GET /v1/organizations/{organizationId}/allocations. Scope: billing.read. Requires WithSessionToken.
+//
+// A list: WithLimit and WithCursor page it, the answer's NextCursor leads to the next page.
+//
+// Errors: 400 INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 ORGANIZATION_NOT_FOUND.
 func (s *CommerceService) ListAllocations(ctx context.Context, organizationID string, opts ...RequestOption) (*CommerceListAllocationsResponse, error) {
 	var out CommerceListAllocationsResponse
-	if err := s.client.do(ctx, http.MethodGet, "/v1/organizations/{id}/allocations", []string{organizationID}, nil, nil, &out, opts); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BillingService holds the billing operations of the runtime API.
-type BillingService struct {
-	client *Client
-}
-
-// CreateCheckout: start paying for a one-time price at the instance's provider.
-//
-// Send only the catalog price, or a checkout link's token, and the promotion code the buyer typed if any: Pilo resolves what is sold, validates the code and freezes both. Redirect the person to `url`; the provider sends them back to the link's or the instance's return URLs.
-//
-// POST /v1/organizations/{id}/checkouts. Scope: billing.manage. Requires WithSessionToken.
-func (s *BillingService) CreateCheckout(ctx context.Context, organizationID string, params BillingCreateCheckoutParams, opts ...RequestOption) (*Checkout, error) {
-	var out Checkout
-	if err := s.client.do(ctx, http.MethodPost, "/v1/organizations/{id}/checkouts", []string{organizationID}, nil, params, &out, opts); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetCheckout: a checkout, for the return page to wait for PAID.
-//
-// Reading a checkout never grants anything.
-//
-// GET /v1/organizations/{id}/checkouts/{checkoutId}. Scope: billing.read. Requires WithSessionToken.
-func (s *BillingService) GetCheckout(ctx context.Context, organizationID string, checkoutID string, opts ...RequestOption) (*Checkout, error) {
-	var out Checkout
-	if err := s.client.do(ctx, http.MethodGet, "/v1/organizations/{id}/checkouts/{checkoutId}", []string{organizationID, checkoutID}, nil, nil, &out, opts); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListSubscriptions: paid subscriptions of the organization.
-//
-// GET /v1/organizations/{id}/billing/subscriptions. Scope: billing.read. Requires WithSessionToken.
-func (s *BillingService) ListSubscriptions(ctx context.Context, organizationID string, opts ...RequestOption) (*BillingListSubscriptionsResponse, error) {
-	var out BillingListSubscriptionsResponse
-	if err := s.client.do(ctx, http.MethodGet, "/v1/organizations/{id}/billing/subscriptions", []string{organizationID}, nil, nil, &out, opts); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ChangeSubscription: change the product, price or quantity of a paid subscription.
-//
-// Asked to the provider first: now (prorated, applied once that invoice is paid) or at the renewal. Rights change only once the provider bills the new plan. Accepted, not yet effective; see pendingChange.
-//
-// POST /v1/organizations/{id}/billing/subscriptions/{subscriptionId}/change. Scope: billing.manage. Requires WithSessionToken.
-func (s *BillingService) ChangeSubscription(ctx context.Context, organizationID string, subscriptionID string, params BillingChangeSubscriptionParams, opts ...RequestOption) (*BillingSubscription, error) {
-	var out BillingSubscription
-	if err := s.client.do(ctx, http.MethodPost, "/v1/organizations/{id}/billing/subscriptions/{subscriptionId}/change", []string{organizationID, subscriptionID}, nil, params, &out, opts); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CancelSubscription: cancel a paid subscription at the provider.
-//
-// Asked to the provider first; rights change only once the provider confirms the end (at the end of the paid period by default). Accepted, not yet effective.
-//
-// POST /v1/organizations/{id}/billing/subscriptions/{subscriptionId}/cancel. Scope: billing.manage. Requires WithSessionToken.
-func (s *BillingService) CancelSubscription(ctx context.Context, organizationID string, subscriptionID string, params BillingCancelSubscriptionParams, opts ...RequestOption) (*BillingSubscription, error) {
-	var out BillingSubscription
-	if err := s.client.do(ctx, http.MethodPost, "/v1/organizations/{id}/billing/subscriptions/{subscriptionId}/cancel", []string{organizationID, subscriptionID}, nil, params, &out, opts); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// OpenPortal: open the provider's customer portal.
-//
-// Returns a short-lived URL. What the customer does there reaches Pilo as provider events; coming back changes nothing by itself.
-//
-// POST /v1/organizations/{id}/billing/portal. Scope: billing.manage. Requires WithSessionToken.
-func (s *BillingService) OpenPortal(ctx context.Context, organizationID string, opts ...RequestOption) (*BillingOpenPortalResponse, error) {
-	var out BillingOpenPortalResponse
-	if err := s.client.do(ctx, http.MethodPost, "/v1/organizations/{id}/billing/portal", []string{organizationID}, nil, nil, &out, opts); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetCheckoutLink: what a checkout link sells, and whether a checkout may start from it.
-//
-// The offer, its price and market, the promotion code applied in advance with the amounts it gives, and `usable` with its `reason`. The token is not a secret; reading grants nothing.
-//
-// GET /v1/checkout-links/{token}. Scope: billing.read.
-func (s *BillingService) GetCheckoutLink(ctx context.Context, token string, opts ...RequestOption) (*BillingGetCheckoutLinkResponse, error) {
-	var out BillingGetCheckoutLinkResponse
-	if err := s.client.do(ctx, http.MethodGet, "/v1/checkout-links/{token}", []string{token}, nil, nil, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodGet, "/v1/organizations/{organizationId}/allocations", []string{organizationID}, nil, nil, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -1053,9 +1280,15 @@ type UsageService struct {
 // The source is the one the API key is linked to (`USAGE_SOURCE_FORBIDDEN` otherwise). Rated with the pricing version in force and always recorded (the consumption already happened): credits are taken from the grants expiring first, the rest becomes debt. Same (source, id) and content: 200 with the recorded result; different content: `USAGE_EVENT_CONFLICT`.
 //
 // POST /v1/usage-events. Scope: usage.write.
+//
+// WithIdempotencyKey sends the idempotency key as a header instead of the field of params.
+//
+// WithResponseInfo says whether it was created (201) or replayed (200): ResponseInfo.Created.
+//
+// Errors: 400 INVALID_REQUEST; 401 UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE, USAGE_SOURCE_FORBIDDEN; 404 ORGANIZATION_NOT_FOUND; 409 RESERVATION_CLOSED, USAGE_EVENT_CONFLICT; 422 CREDIT_LIMIT_EXCEEDED, UNKNOWN_METER, UNKNOWN_RESERVATION, UNKNOWN_USAGE_SOURCE.
 func (s *UsageService) ReportEvent(ctx context.Context, params UsageReportEventParams, opts ...RequestOption) (*UsageReportEventResponse, error) {
 	var out UsageReportEventResponse
-	if err := s.client.do(ctx, http.MethodPost, "/v1/usage-events", nil, nil, params, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodPost, "/v1/usage-events", nil, nil, params, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -1065,10 +1298,12 @@ func (s *UsageService) ReportEvent(ctx context.Context, params UsageReportEventP
 //
 // Available, debt, allowance and use of the current period, included meter quantities.
 //
-// GET /v1/organizations/{id}/credits. Scope: usage.read. Requires WithSessionToken.
+// GET /v1/organizations/{organizationId}/credits. Scope: usage.read. Requires WithSessionToken.
+//
+// Errors: 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 ORGANIZATION_NOT_FOUND.
 func (s *UsageService) GetCredits(ctx context.Context, organizationID string, opts ...RequestOption) (*UsageGetCreditsResponse, error) {
 	var out UsageGetCreditsResponse
-	if err := s.client.do(ctx, http.MethodGet, "/v1/organizations/{id}/credits", []string{organizationID}, nil, nil, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodGet, "/v1/organizations/{organizationId}/credits", []string{organizationID}, nil, nil, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -1095,10 +1330,14 @@ func (q UsageGetUsageQuery) values() url.Values {
 
 // GetUsage: consumption aggregated by day (UTC), meter or project (billing.manage).
 //
-// GET /v1/organizations/{id}/usage. Scope: usage.read. Requires WithSessionToken.
+// GET /v1/organizations/{organizationId}/usage. Scope: usage.read. Requires WithSessionToken.
+//
+// A list: WithLimit and WithCursor page it, the answer's NextCursor leads to the next page.
+//
+// Errors: 400 INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 ORGANIZATION_NOT_FOUND.
 func (s *UsageService) GetUsage(ctx context.Context, organizationID string, query UsageGetUsageQuery, opts ...RequestOption) (*UsageGetUsageResponse, error) {
 	var out UsageGetUsageResponse
-	if err := s.client.do(ctx, http.MethodGet, "/v1/organizations/{id}/usage", []string{organizationID}, query.values(), nil, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodGet, "/v1/organizations/{organizationId}/usage", []string{organizationID}, query.values(), nil, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -1108,10 +1347,16 @@ func (s *UsageService) GetUsage(ctx context.Context, organizationID string, quer
 //
 // Atomic: concurrent calls never reserve the same credits. A reservation holds part of the reservable capacity (available credits minus pending reservations, plus the debt limit under `ALLOW_DEBT`); it writes nothing to the ledger. Same idempotency key and content: 200 with the reservation; different content: `RESERVATION_CONFLICT`.
 //
-// POST /v1/organizations/{id}/credit-reservations. Scope: usage.write.
+// POST /v1/organizations/{organizationId}/credit-reservations. Scope: usage.write.
+//
+// WithIdempotencyKey sends the idempotency key as a header instead of the field of params.
+//
+// WithResponseInfo says whether it was created (201) or replayed (200): ResponseInfo.Created.
+//
+// Errors: 400 INVALID_REQUEST; 401 UNAUTHENTICATED; 402 INSUFFICIENT_CREDITS; 403 INSUFFICIENT_SCOPE, USAGE_SOURCE_FORBIDDEN; 404 ORGANIZATION_NOT_FOUND; 409 RESERVATION_CONFLICT; 422 CREDIT_LIMIT_EXCEEDED, UNKNOWN_USAGE_SOURCE.
 func (s *UsageService) ReserveCredits(ctx context.Context, organizationID string, params UsageReserveCreditsParams, opts ...RequestOption) (*CreditReservation, error) {
 	var out CreditReservation
-	if err := s.client.do(ctx, http.MethodPost, "/v1/organizations/{id}/credit-reservations", []string{organizationID}, nil, params, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodPost, "/v1/organizations/{organizationId}/credit-reservations", []string{organizationID}, nil, params, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -1119,10 +1364,12 @@ func (s *UsageService) ReserveCredits(ctx context.Context, organizationID string
 
 // GetReservation: a reservation of this source.
 //
-// GET /v1/organizations/{id}/credit-reservations/{reservationId}. Scope: usage.read.
+// GET /v1/organizations/{organizationId}/credit-reservations/{reservationId}. Scope: usage.read.
+//
+// Errors: 401 UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE, USAGE_SOURCE_FORBIDDEN; 404 ORGANIZATION_NOT_FOUND, RESERVATION_NOT_FOUND.
 func (s *UsageService) GetReservation(ctx context.Context, organizationID string, reservationID string, opts ...RequestOption) (*CreditReservation, error) {
 	var out CreditReservation
-	if err := s.client.do(ctx, http.MethodGet, "/v1/organizations/{id}/credit-reservations/{reservationId}", []string{organizationID, reservationID}, nil, nil, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodGet, "/v1/organizations/{organizationId}/credit-reservations/{reservationId}", []string{organizationID, reservationID}, nil, nil, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -1132,10 +1379,12 @@ func (s *UsageService) GetReservation(ctx context.Context, organizationID string
 //
 // Final: the usage events attributed to the reservation are its real consumption (any overspending already became debt), the rest is freed, and no new event may name it. Idempotent. A released or expired reservation: `RESERVATION_CLOSED`.
 //
-// POST /v1/organizations/{id}/credit-reservations/{reservationId}/settle. Scope: usage.write.
+// POST /v1/organizations/{organizationId}/credit-reservations/{reservationId}/settle. Scope: usage.write.
+//
+// Errors: 401 UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE, USAGE_SOURCE_FORBIDDEN; 404 ORGANIZATION_NOT_FOUND, RESERVATION_NOT_FOUND; 409 RESERVATION_CLOSED.
 func (s *UsageService) SettleReservation(ctx context.Context, organizationID string, reservationID string, opts ...RequestOption) (*CreditReservation, error) {
 	var out CreditReservation
-	if err := s.client.do(ctx, http.MethodPost, "/v1/organizations/{id}/credit-reservations/{reservationId}/settle", []string{organizationID, reservationID}, nil, nil, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodPost, "/v1/organizations/{organizationId}/credit-reservations/{reservationId}/settle", []string{organizationID, reservationID}, nil, nil, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -1145,57 +1394,122 @@ func (s *UsageService) SettleReservation(ctx context.Context, organizationID str
 //
 // The rest is freed; usage events already attributed stay recorded. Idempotent. A settled or expired reservation: `RESERVATION_CLOSED`.
 //
-// POST /v1/organizations/{id}/credit-reservations/{reservationId}/release. Scope: usage.write.
+// POST /v1/organizations/{organizationId}/credit-reservations/{reservationId}/release. Scope: usage.write.
+//
+// Errors: 401 UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE, USAGE_SOURCE_FORBIDDEN; 404 ORGANIZATION_NOT_FOUND, RESERVATION_NOT_FOUND; 409 RESERVATION_CLOSED.
 func (s *UsageService) ReleaseReservation(ctx context.Context, organizationID string, reservationID string, opts ...RequestOption) (*CreditReservation, error) {
 	var out CreditReservation
-	if err := s.client.do(ctx, http.MethodPost, "/v1/organizations/{id}/credit-reservations/{reservationId}/release", []string{organizationID, reservationID}, nil, nil, &out, opts); err != nil {
+	if err := s.client.do(ctx, http.MethodPost, "/v1/organizations/{organizationId}/credit-reservations/{reservationId}/release", []string{organizationID, reservationID}, nil, nil, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// EarlyAccessService holds the early access operations of the runtime API.
-type EarlyAccessService struct {
+// BillingService holds the billing operations of the runtime API.
+type BillingService struct {
 	client *Client
 }
 
-// Request: request early access from the public landing.
+// CreateCheckout: start paying for a one-time price at the instance's provider.
 //
-// Public, without an account. One request per address: asking again returns the same request and personal referral code (200) instead of creating one (201).
+// Send only the catalog price, or a checkout link's token, and the promotion code the buyer typed if any: Pilo resolves what is sold, validates the code and freezes both. Redirect the person to `url`; the provider sends them back to the link's or the instance's return URLs.
 //
-// POST /v1/early-access-requests. Scope: forms.submit. Requires WithClientIP.
-func (s *EarlyAccessService) Request(ctx context.Context, params EarlyAccessRequestParams, opts ...RequestOption) (*EarlyAccessRequest, error) {
-	var out EarlyAccessRequest
-	if err := s.client.do(ctx, http.MethodPost, "/v1/early-access-requests", nil, nil, params, &out, opts); err != nil {
+// POST /v1/organizations/{organizationId}/checkouts. Scope: billing.manage. Requires WithSessionToken.
+//
+// Errors: 400 INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 CHECKOUT_LINK_NOT_FOUND, ORGANIZATION_NOT_FOUND; 409 BILLING_NOT_CONFIGURED; 422 CHECKOUT_LINK_UNUSABLE, PRICE_NOT_PAYABLE, PROMOTION_CODE_INVALID, PROVIDER_CREDENTIALS_INSUFFICIENT; 502 PROVIDER_UNAVAILABLE.
+func (s *BillingService) CreateCheckout(ctx context.Context, organizationID string, params BillingCreateCheckoutParams, opts ...RequestOption) (*Checkout, error) {
+	var out Checkout
+	if err := s.client.do(ctx, http.MethodPost, "/v1/organizations/{organizationId}/checkouts", []string{organizationID}, nil, params, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// Describe: add the idea and blocker told in the landing chat.
+// GetCheckout: a checkout, for the return page to wait for PAID.
 //
-// Fields omitted are left unchanged; at least one is required.
+// Reading a checkout never grants anything.
 //
-// PATCH /v1/early-access-requests/{id}. Scope: forms.submit. Requires WithClientIP.
-func (s *EarlyAccessService) Describe(ctx context.Context, earlyAccessRequestID string, params EarlyAccessDescribeParams, opts ...RequestOption) (*EarlyAccessRequest, error) {
-	var out EarlyAccessRequest
-	if err := s.client.do(ctx, http.MethodPatch, "/v1/early-access-requests/{id}", []string{earlyAccessRequestID}, nil, params, &out, opts); err != nil {
+// GET /v1/organizations/{organizationId}/checkouts/{checkoutId}. Scope: billing.read. Requires WithSessionToken.
+//
+// Errors: 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 CHECKOUT_NOT_FOUND, ORGANIZATION_NOT_FOUND.
+func (s *BillingService) GetCheckout(ctx context.Context, organizationID string, checkoutID string, opts ...RequestOption) (*Checkout, error) {
+	var out Checkout
+	if err := s.client.do(ctx, http.MethodGet, "/v1/organizations/{organizationId}/checkouts/{checkoutId}", []string{organizationID, checkoutID}, nil, nil, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// ContactService holds the contact operations of the runtime API.
-type ContactService struct {
-	client *Client
+// ListSubscriptions: paid subscriptions of the organization.
+//
+// GET /v1/organizations/{organizationId}/billing/subscriptions. Scope: billing.read. Requires WithSessionToken.
+//
+// A list: WithLimit and WithCursor page it, the answer's NextCursor leads to the next page.
+//
+// Errors: 400 INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 ORGANIZATION_NOT_FOUND.
+func (s *BillingService) ListSubscriptions(ctx context.Context, organizationID string, opts ...RequestOption) (*BillingListSubscriptionsResponse, error) {
+	var out BillingListSubscriptionsResponse
+	if err := s.client.do(ctx, http.MethodGet, "/v1/organizations/{organizationId}/billing/subscriptions", []string{organizationID}, nil, nil, &out, opts, !needsClientIP); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
-// Send: send a contact message to the team from the public landing.
+// ChangeSubscription: change the product, price or quantity of a paid subscription.
 //
-// POST /v1/contact-messages. Scope: forms.submit. Requires WithClientIP.
-func (s *ContactService) Send(ctx context.Context, params ContactSendParams, opts ...RequestOption) (*ContactSendResponse, error) {
-	var out ContactSendResponse
-	if err := s.client.do(ctx, http.MethodPost, "/v1/contact-messages", nil, nil, params, &out, opts); err != nil {
+// Asked to the provider first: now (prorated, applied once that invoice is paid) or at the renewal. Rights change only once the provider bills the new plan. Accepted, not yet effective; see pendingChange.
+//
+// POST /v1/organizations/{organizationId}/billing/subscriptions/{subscriptionId}/change. Scope: billing.manage. Requires WithSessionToken.
+//
+// Errors: 400 INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 ORGANIZATION_NOT_FOUND, SUBSCRIPTION_NOT_FOUND; 422 CHANGE_NOT_ALLOWED; 502 PROVIDER_UNAVAILABLE.
+func (s *BillingService) ChangeSubscription(ctx context.Context, organizationID string, subscriptionID string, params BillingChangeSubscriptionParams, opts ...RequestOption) (*BillingSubscription, error) {
+	var out BillingSubscription
+	if err := s.client.do(ctx, http.MethodPost, "/v1/organizations/{organizationId}/billing/subscriptions/{subscriptionId}/change", []string{organizationID, subscriptionID}, nil, params, &out, opts, !needsClientIP); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CancelSubscription: cancel a paid subscription at the provider.
+//
+// Asked to the provider first; rights change only once the provider confirms the end (at the end of the paid period by default). Accepted, not yet effective.
+//
+// POST /v1/organizations/{organizationId}/billing/subscriptions/{subscriptionId}/cancel. Scope: billing.manage. Requires WithSessionToken.
+//
+// Errors: 400 INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 ORGANIZATION_NOT_FOUND, SUBSCRIPTION_NOT_FOUND; 502 PROVIDER_UNAVAILABLE.
+func (s *BillingService) CancelSubscription(ctx context.Context, organizationID string, subscriptionID string, params BillingCancelSubscriptionParams, opts ...RequestOption) (*BillingSubscription, error) {
+	var out BillingSubscription
+	if err := s.client.do(ctx, http.MethodPost, "/v1/organizations/{organizationId}/billing/subscriptions/{subscriptionId}/cancel", []string{organizationID, subscriptionID}, nil, params, &out, opts, !needsClientIP); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// OpenPortal: open the provider's customer portal.
+//
+// Returns a short-lived URL. What the customer does there reaches Pilo as provider events; coming back changes nothing by itself.
+//
+// POST /v1/organizations/{organizationId}/billing/portal. Scope: billing.manage. Requires WithSessionToken.
+//
+// Errors: 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 ORGANIZATION_NOT_FOUND; 409 BILLING_NOT_CONFIGURED, NO_BILLING_CUSTOMER; 422 BILLING_PORTAL_NOT_CONFIGURED; 502 PROVIDER_UNAVAILABLE.
+func (s *BillingService) OpenPortal(ctx context.Context, organizationID string, opts ...RequestOption) (*BillingOpenPortalResponse, error) {
+	var out BillingOpenPortalResponse
+	if err := s.client.do(ctx, http.MethodPost, "/v1/organizations/{organizationId}/billing/portal", []string{organizationID}, nil, nil, &out, opts, !needsClientIP); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetCheckoutLink: what a checkout link sells, and whether a checkout may start from it.
+//
+// The offer, its price and market, the promotion code applied in advance with the amounts it gives, and `usable` with its `reason`. The token is not a secret; reading grants nothing.
+//
+// GET /v1/checkout-links/{token}. Scope: billing.read.
+//
+// Errors: 401 UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE; 404 CHECKOUT_LINK_NOT_FOUND.
+func (s *BillingService) GetCheckoutLink(ctx context.Context, token string, opts ...RequestOption) (*BillingGetCheckoutLinkResponse, error) {
+	var out BillingGetCheckoutLinkResponse
+	if err := s.client.do(ctx, http.MethodGet, "/v1/checkout-links/{token}", []string{token}, nil, nil, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
