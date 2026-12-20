@@ -178,6 +178,26 @@ type CreditReservation struct {
 	ClosedAt  *time.Time `json:"closedAt"`
 }
 
+// DirectoryMember is a model of the runtime API.
+type DirectoryMember struct {
+	ID        string  `json:"id"`
+	AccountID string  `json:"accountId"`
+	Email     *string `json:"email"`
+	FirstName *string `json:"firstName"`
+	AvatarURL *string `json:"avatarUrl"`
+	// A resource pointed at: its id and its display name.
+	Role     NamedRef  `json:"role"`
+	JoinedAt time.Time `json:"joinedAt"`
+	// The member's effective permissions in this organization, as `permissions` of an organization read with the person's session.
+	Permissions []string `json:"permissions"`
+}
+
+// NamedRef is a model of the runtime API.
+type NamedRef struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 // EarlyAccessRequest is a model of the runtime API.
 type EarlyAccessRequest struct {
 	ID      string  `json:"id"`
@@ -209,12 +229,6 @@ type Invitation struct {
 	ExpiresAt   time.Time  `json:"expiresAt"`
 	RespondedAt *time.Time `json:"respondedAt"`
 	CreatedAt   time.Time  `json:"createdAt"`
-}
-
-// NamedRef is a model of the runtime API.
-type NamedRef struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
 }
 
 // Inviter is a model of the runtime API.
@@ -875,8 +889,8 @@ type DirectoryGetOrganizationResponse struct {
 
 // DirectoryListMembersResponse is the answer of DirectoryService.ListMembers.
 type DirectoryListMembersResponse struct {
-	Items    []Member `json:"items"`
-	PageInfo PageInfo `json:"pageInfo"`
+	Items    []DirectoryMember `json:"items"`
+	PageInfo PageInfo          `json:"pageInfo"`
 }
 
 // DirectoryListInvitationsResponse is the answer of DirectoryService.ListInvitations.
@@ -897,8 +911,10 @@ type DirectoryListAccountOrganizationsResponseItem struct {
 	// The account’s membership, as the `member.*` events name it.
 	MembershipID string `json:"membershipId"`
 	// A resource pointed at: its id and its display name.
-	Role     NamedRef  `json:"role"`
-	JoinedAt time.Time `json:"joinedAt"`
+	Role NamedRef `json:"role"`
+	// The member's effective permissions in this organization, as `permissions` of an organization read with the person's session.
+	Permissions []string  `json:"permissions"`
+	JoinedAt    time.Time `json:"joinedAt"`
 }
 
 type DirectoryListAccountOrganizationsResponseItemOrganization struct {
