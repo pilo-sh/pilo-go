@@ -38,8 +38,9 @@ type Account struct {
 	// The address a pending email change asks for, until its code is verified or the change is cancelled; null otherwise. The account signs in with `email` meanwhile.
 	PendingEmail *string `json:"pendingEmail"`
 	FirstName    string  `json:"firstName"`
-	AvatarURL    *string `json:"avatarUrl"`
-	Locale       string  `json:"locale"`
+	// The person’s photo: an https address (the application’s, or a sign-in provider’s), or for an uploaded photo a path of this API (`/v1/account-avatars/avt_…`), to resolve against the API’s address. Public, needs no credential, changes at each upload.
+	AvatarURL *string `json:"avatarUrl"`
+	Locale    string  `json:"locale"`
 	// One of: GRANTED, WAITLIST.
 	Access string `json:"access"`
 	// Whether two-factor authentication is on: every sign-in of the account then needs a second step.
@@ -655,7 +656,7 @@ type AuthGetSessionResponse struct {
 // AccountUpdateParams is the input of AccountService.Update.
 type AccountUpdateParams struct {
 	FirstName *string `json:"firstName,omitempty"`
-	// https URL; null removes it.
+	// The application’s own https address (Pilo never fetches it), or null to remove the photo. Replaces a photo the person uploaded (PUT /v1/me/avatar).
 	AvatarURL *Nullable[string] `json:"avatarUrl,omitempty"`
 	Locale    *string           `json:"locale,omitempty"`
 }

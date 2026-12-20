@@ -33,6 +33,7 @@ const (
 	CodeEmailChangeNotPending           = "EMAIL_CHANGE_NOT_PENDING"
 	CodeEmailNotVerified                = "EMAIL_NOT_VERIFIED"
 	CodeForbidden                       = "FORBIDDEN"
+	CodeImageFormatUnsupported          = "IMAGE_FORMAT_UNSUPPORTED"
 	CodeInsufficientCredits             = "INSUFFICIENT_CREDITS"
 	CodeInsufficientScope               = "INSUFFICIENT_SCOPE"
 	CodeInternalError                   = "INTERNAL_ERROR"

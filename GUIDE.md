@@ -153,6 +153,9 @@ The signed-in person changes their own account. Each change that proves the curr
 ```ts
 const as = { sessionToken: session.token, clientIp: ip };
 
+// Photo: the image itself, PNG, JPEG or WebP, 256 KB at most (ADR-027).
+await pilo.account.uploadAvatar({ contentType: file.type, bytes: new Uint8Array(await file.arrayBuffer()) }, as);
+
 // Password: the other sessions end, this one stays valid.
 await pilo.account.changePassword({ currentPassword, newPassword }, as);
 
@@ -704,6 +707,13 @@ Both SDKs are tested against the same vectors (`sdks/*/testdata/webhook-vectors.
 - **The operator API** (`/v1/operator/*`): for an operator serving several applications from one instance (docs/DEPLOY.md → Operator API).
 - **Health checks** (`/health/*`) and the **payment providers' webhooks** (`/v1/billing/webhooks/*`), which no application calls with a key.
 - **Retries and caching**: one method is one request (`paginate` / `pilo.ForEachPage` make one request per page).
+
+## Changes in 0.10
+
+Additions only (ADR-027, #483):
+
+- **The person's photo**: `account.uploadAvatar` and `account.removeAvatar` (Go: `client.Account.UploadAvatar`, `RemoveAvatar`). The upload sends a `PiloFile` (Go: `pilo.File`). `avatarUrl` is then a path of the Pilo API (`/v1/account-avatars/avt_…`): resolve it against the API's base URL.
+- New error codes: `IMAGE_FORMAT_UNSUPPORTED`, `AVATAR_NOT_FOUND` (Go: `pilo.CodeImageFormatUnsupported`, `pilo.CodeAvatarNotFound`).
 
 ## Changes in 0.9
 

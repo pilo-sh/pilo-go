@@ -286,6 +286,34 @@ func (s *AccountService) Update(ctx context.Context, params AccountUpdateParams,
 	return &out, nil
 }
 
+// UploadAvatar: upload the own photo.
+//
+// The body is the image itself: PNG, JPEG or WebP, recognized by its bytes, 256 KB at most (`PAYLOAD_TOO_LARGE`); SVG and every other format answer `IMAGE_FORMAT_UNSUPPORTED`. Its metadata (EXIF, a phone photo’s position included) is removed. Pilo serves it publicly at the new `avatarUrl`, a path of this API that changes at each upload (ADR-027). It replaces any address, a sign-in provider’s included.
+//
+// PUT /v1/me/avatar. Scope: users.act. Requires WithSessionToken.
+//
+// Errors: 400 INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE; 413 PAYLOAD_TOO_LARGE; 422 IMAGE_FORMAT_UNSUPPORTED.
+func (s *AccountService) UploadAvatar(ctx context.Context, file File, opts ...RequestOption) (*Account, error) {
+	var out Account
+	if err := s.client.do(ctx, http.MethodPut, "/v1/me/avatar", nil, nil, file, &out, opts, !needsClientIP); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// RemoveAvatar: remove the own photo, whatever its source.
+//
+// DELETE /v1/me/avatar. Scope: users.act. Requires WithSessionToken.
+//
+// Errors: 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE.
+func (s *AccountService) RemoveAvatar(ctx context.Context, opts ...RequestOption) (*Account, error) {
+	var out Account
+	if err := s.client.do(ctx, http.MethodDelete, "/v1/me/avatar", nil, nil, nil, &out, opts, !needsClientIP); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ChangePassword: change the own password.
 //
 // Needs the current password. The person’s other sessions end; the session used stays valid, and the account’s address is told by email. `INVALID_CURRENT_PASSWORD` (403) carries `details.remainingAttempts`; 5 wrong passwords lock the account’s password checks for 60 seconds (`TOO_MANY_ATTEMPTS`, `retryAfter`). `PASSWORD_NOT_SET` (409): the account signs in with a provider only and sets a password with a password reset.
