@@ -90,7 +90,11 @@ func (c *Client) do(ctx context.Context, method, route string, pathValues []stri
 	}
 
 	var payload io.Reader
-	if body != nil {
+	contentType := jsonContentType
+	if file, isFile := body.(File); isFile {
+		payload = bytes.NewReader(file.Bytes)
+		contentType = file.ContentType
+	} else if body != nil {
 		encoded, err := json.Marshal(body)
 		if err != nil {
 			return fmt.Errorf("pilo: %s %s: encoding the request: %w", method, route, err)
@@ -105,7 +109,7 @@ func (c *Client) do(ctx context.Context, method, route string, pathValues []stri
 	request.Header.Set("Authorization", "Bearer "+c.apiKey)
 	request.Header.Set("Accept", jsonContentType)
 	if body != nil {
-		request.Header.Set("Content-Type", jsonContentType)
+		request.Header.Set("Content-Type", contentType)
 	}
 	if options.sessionToken != "" {
 		request.Header.Set(sessionTokenHeader, options.sessionToken)
@@ -153,4 +157,11 @@ func withoutURL(err error) error {
 		return urlErr.Err
 	}
 	return err
+}
+
+// File is a file an operation sends as it is, such as an organization's logo.
+type File struct {
+	// ContentType is its media type, e.g. image/png.
+	ContentType string
+	Bytes       []byte
 }

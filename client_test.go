@@ -519,3 +519,26 @@ func TestTheErrorCodesAreConstants(t *testing.T) {
 		t.Error("codes")
 	}
 }
+
+func TestAFileIsSentAsItIsWithItsOwnType(t *testing.T) {
+	client, got := serverAnswering(t, http.StatusOK, `{"id":"org_1","kind":"TEAM","name":"Acme",
+		"logoUrl":"/v1/organization-logos/olg_1","createdBy":"usr_1","createdAt":"2026-01-15T12:00:00.000Z",
+		"updatedAt":"2026-01-15T12:00:00.000Z","membershipId":"mem_1",
+		"role":{"id":"rol_builtin_owner","name":"Owner"},"permissions":[]}`, nil)
+
+	organization, err := client.Organizations.UploadLogo(context.Background(), "org_1",
+		File{ContentType: "image/png", Bytes: []byte{0x89, 'P', 'N', 'G'}}, WithSessionToken(testSessionToken))
+	if err != nil {
+		t.Fatalf("UploadLogo: %v", err)
+	}
+
+	if got.method != http.MethodPut || got.uri != "/v1/organizations/org_1/logo" || got.body != "\x89PNG" {
+		t.Errorf("request = %s %s %q", got.method, got.uri, got.body)
+	}
+	if value := got.header.Get("Content-Type"); value != "image/png" {
+		t.Errorf("content-type = %q", value)
+	}
+	if organization.LogoURL == nil || *organization.LogoURL != "/v1/organization-logos/olg_1" {
+		t.Errorf("logoUrl = %v", organization.LogoURL)
+	}
+}

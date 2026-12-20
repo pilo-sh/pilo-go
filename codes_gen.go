@@ -46,6 +46,7 @@ const (
 	CodeInvitationNotPending            = "INVITATION_NOT_PENDING"
 	CodeLastOwner                       = "LAST_OWNER"
 	CodeLastSignInMethod                = "LAST_SIGN_IN_METHOD"
+	CodeLogoFormatUnsupported           = "LOGO_FORMAT_UNSUPPORTED"
 	CodeMarketNotFound                  = "MARKET_NOT_FOUND"
 	CodeMembershipNotFound              = "MEMBERSHIP_NOT_FOUND"
 	CodeMethodNotAllowed                = "METHOD_NOT_ALLOWED"

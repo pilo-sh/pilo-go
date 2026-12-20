@@ -424,6 +424,24 @@ err = client.Organizations.RemoveMember(ctx, team.ID, members.Items[0].ID, as)
 
 `organization.permissions` (`Permissions`) lists what the signed-in person may do there: decide on it, not on the role's name. It holds your custom permissions (`prefix:name`) too, every one of them for an owner. Without a person, the directory gives each member's `permissions` the same way.
 
+### An organization's logo
+
+The backend relays the image the person chose (PNG, JPEG or WebP, 256 KB at most), or sets the address of an image the application hosts itself (ADR-026). `organization.update` is required.
+
+```ts
+const bytes = new Uint8Array(await file.arrayBuffer());
+const withLogo = await pilo.organizations.uploadLogo(team.id, { contentType: file.type, bytes }, as);
+await pilo.organizations.update(team.id, { logoUrl: 'https://cdn.example.com/acme.png' }, as);
+await pilo.organizations.removeLogo(team.id, as);
+```
+
+```go
+withLogo, err := client.Organizations.UploadLogo(ctx, team.ID,
+	pilo.File{ContentType: "image/png", Bytes: image}, as)
+```
+
+`logoUrl` is either the application's own `https` address or, for an uploaded image, a path of the Pilo API (`/v1/organization-logos/olg_…`): resolve it against the API's base URL. That address is public, sends no credential and changes at each upload, so it can go straight into an `<img>`. Another format answers `LOGO_FORMAT_UNSUPPORTED`, a larger image `PAYLOAD_TOO_LARGE`.
+
 ### Invitations
 
 ```ts
@@ -686,6 +704,16 @@ Both SDKs are tested against the same vectors (`sdks/*/testdata/webhook-vectors.
 - **The operator API** (`/v1/operator/*`): for an operator serving several applications from one instance (docs/DEPLOY.md → Operator API).
 - **Health checks** (`/health/*`) and the **payment providers' webhooks** (`/v1/billing/webhooks/*`), which no application calls with a key.
 - **Retries and caching**: one method is one request (`paginate` / `pilo.ForEachPage` make one request per page).
+
+## Changes in 0.9
+
+Additions, and one change for Go callers (ADR-026, #477, #481):
+
+- **An organization's logo** (see [An organization's logo](#an-organizations-logo)): `organizations.uploadLogo` and `organizations.removeLogo` (Go: `client.Organizations.UploadLogo`, `RemoveLogo`). They send a file as it is: `PiloFile` (Go: `pilo.File`).
+- `organizations.update` takes `logoUrl` beside `name`, one of the two at least, so `name` is optional now. **Go: one change to make**: `OrganizationsUpdateParams.Name` is a `*string`, write `Name: pilo.Ptr("Acme")`. TypeScript callers change nothing.
+- Organizations gain `logoUrl` wherever they are returned, the directory included.
+- New error codes: `LOGO_FORMAT_UNSUPPORTED`, `LOGO_NOT_FOUND`, `PAYLOAD_TOO_LARGE` (Go: `pilo.CodeLogoFormatUnsupported`…).
+- `billing.createCheckout` takes `skipTrial` (Go: `BillingCreateCheckoutParams.SkipTrial`, `pilo.Ptr(true)`): the subscription starts paid even when the price has a trial, for an application that grants trials its own way (#481).
 
 ## Changes in 0.5
 

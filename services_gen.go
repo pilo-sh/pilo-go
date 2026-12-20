@@ -592,7 +592,9 @@ func (s *OrganizationsService) Delete(ctx context.Context, organizationID string
 	return s.client.do(ctx, http.MethodDelete, "/v1/organizations/{organizationId}", []string{organizationID}, nil, nil, nil, opts, !needsClientIP)
 }
 
-// Update: rename an organization (organization.update).
+// Update: rename an organization, or set its logo address (organization.update).
+//
+// Takes `name`, `logoUrl` or both. `logoUrl` is the application’s own https address for the logo (Pilo never fetches it), or null to remove the logo; it replaces an image Pilo stored. A PERSONAL organization has no name (`CONVERSION_REQUIRED`), but may have a logo.
 //
 // PATCH /v1/organizations/{organizationId}. Scope: users.act. Requires WithSessionToken.
 //
@@ -600,6 +602,34 @@ func (s *OrganizationsService) Delete(ctx context.Context, organizationID string
 func (s *OrganizationsService) Update(ctx context.Context, organizationID string, params OrganizationsUpdateParams, opts ...RequestOption) (*Organization, error) {
 	var out Organization
 	if err := s.client.do(ctx, http.MethodPatch, "/v1/organizations/{organizationId}", []string{organizationID}, nil, params, &out, opts, !needsClientIP); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// UploadLogo: upload the organization’s logo (organization.update).
+//
+// The body is the image itself: PNG, JPEG or WebP, recognized by its bytes, 256 KB at most (`PAYLOAD_TOO_LARGE`); SVG and every other format answer `LOGO_FORMAT_UNSUPPORTED`. Its metadata (EXIF, XMP, text) is removed. Pilo serves it publicly at the new `logoUrl`, a path of this API that changes at each upload (ADR-026).
+//
+// PUT /v1/organizations/{organizationId}/logo. Scope: users.act. Requires WithSessionToken.
+//
+// Errors: 400 INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 ORGANIZATION_NOT_FOUND; 413 PAYLOAD_TOO_LARGE; 422 LOGO_FORMAT_UNSUPPORTED.
+func (s *OrganizationsService) UploadLogo(ctx context.Context, organizationID string, file File, opts ...RequestOption) (*Organization, error) {
+	var out Organization
+	if err := s.client.do(ctx, http.MethodPut, "/v1/organizations/{organizationId}/logo", []string{organizationID}, nil, file, &out, opts, !needsClientIP); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// RemoveLogo: remove the organization’s logo (organization.update).
+//
+// DELETE /v1/organizations/{organizationId}/logo. Scope: users.act. Requires WithSessionToken.
+//
+// Errors: 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 ORGANIZATION_NOT_FOUND.
+func (s *OrganizationsService) RemoveLogo(ctx context.Context, organizationID string, opts ...RequestOption) (*Organization, error) {
+	var out Organization
+	if err := s.client.do(ctx, http.MethodDelete, "/v1/organizations/{organizationId}/logo", []string{organizationID}, nil, nil, &out, opts, !needsClientIP); err != nil {
 		return nil, err
 	}
 	return &out, nil
