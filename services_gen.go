@@ -1590,6 +1590,21 @@ func (s *UsageService) ReleaseReservation(ctx context.Context, organizationID st
 	return &out, nil
 }
 
+// GetCreditBalance: the organization's credits, for a usage source.
+//
+// The same view as `usage.getCredits` without a session: available, debt, allowance and use of the current period, included meter quantities. The API key must be linked to an active usage source (`USAGE_SOURCE_FORBIDDEN` otherwise).
+//
+// GET /v1/organizations/{organizationId}/credit-balance. Scope: usage.read.
+//
+// Errors: 401 UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE, USAGE_SOURCE_FORBIDDEN; 404 ORGANIZATION_NOT_FOUND; 422 UNKNOWN_USAGE_SOURCE.
+func (s *UsageService) GetCreditBalance(ctx context.Context, organizationID string, opts ...RequestOption) (*UsageGetCreditBalanceResponse, error) {
+	var out UsageGetCreditBalanceResponse
+	if err := s.client.do(ctx, http.MethodGet, "/v1/organizations/{organizationId}/credit-balance", []string{organizationID}, nil, nil, &out, opts, !needsClientIP); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // BillingService holds the billing operations of the runtime API.
 type BillingService struct {
 	client *Client

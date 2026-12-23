@@ -81,8 +81,8 @@ catalog              listProducts getProduct
 commerce             getEntitlements listSubscriptions listPurchases listAllocations
 billing              createCheckout getCheckout listSubscriptions changeSubscription
                      cancelSubscription openPortal getCheckoutLink
-usage                reportEvent getCredits getUsage reserveCredits getReservation
-                     settleReservation releaseReservation
+usage                reportEvent getCredits getCreditBalance getUsage reserveCredits
+                     getReservation settleReservation releaseReservation
 earlyAccess          request describe
 contact              send
 ```
@@ -707,6 +707,12 @@ Both SDKs are tested against the same vectors (`sdks/*/testdata/webhook-vectors.
 - **The operator API** (`/v1/operator/*`): for an operator serving several applications from one instance (docs/DEPLOY.md → Operator API).
 - **Health checks** (`/health/*`) and the **payment providers' webhooks** (`/v1/billing/webhooks/*`), which no application calls with a key.
 - **Retries and caching**: one method is one request (`paginate` / `pilo.ForEachPage` make one request per page).
+
+## Changes in 0.11
+
+Additions only (#490):
+
+- **An organization's credits without a session**: `usage.getCreditBalance(organizationId)` (Go: `client.Usage.GetCreditBalance`) answers the same view as `usage.getCredits` (available, reserved, next expiry, debt, period, allowance, used, included quantities) to a background task of the application. The API key must be linked to an active usage source, like for `usage.reportEvent`: `USAGE_SOURCE_FORBIDDEN` otherwise.
 
 ## Changes in 0.10
 

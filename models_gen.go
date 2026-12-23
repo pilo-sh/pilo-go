@@ -1198,6 +1198,41 @@ type UsageReserveCreditsParams struct {
 	ExpiresAt *Nullable[time.Time] `json:"expiresAt,omitempty"`
 }
 
+// UsageGetCreditBalanceResponse is the answer of UsageService.GetCreditBalance.
+type UsageGetCreditBalanceResponse struct {
+	UnitName string `json:"unitName"`
+	// Remaining credits of grants not expired, minus debt.
+	Available float64 `json:"available"`
+	// Credits held by pending reservations.
+	Reserved float64 `json:"reserved"`
+	// The next grants to expire with credits left; null when none expires.
+	NextExpiry *UsageGetCreditBalanceResponseNextExpiry `json:"nextExpiry"`
+	// Consumption not covered by credits, repaid by the next grant.
+	Debt float64 `json:"debt"`
+	// Period of the current recurring credit allocations.
+	Period *Period `json:"period"`
+	// Recurring credits allocated for the period.
+	Allowance float64 `json:"allowance"`
+	// Credits consumed during the period.
+	Used     float64                                     `json:"used"`
+	Included []UsageGetCreditBalanceResponseIncludedItem `json:"included"`
+}
+
+type UsageGetCreditBalanceResponseNextExpiry struct {
+	At time.Time `json:"at"`
+	// Credits left in the grants expiring then.
+	Amount float64 `json:"amount"`
+}
+
+type UsageGetCreditBalanceResponseIncludedItem struct {
+	Meter       string    `json:"meter"`
+	Amount      float64   `json:"amount"`
+	Used        float64   `json:"used"`
+	Remaining   float64   `json:"remaining"`
+	PeriodStart time.Time `json:"periodStart"`
+	PeriodEnd   time.Time `json:"periodEnd"`
+}
+
 // BillingCreateCheckoutParams is the input of BillingService.CreateCheckout.
 type BillingCreateCheckoutParams struct {
 	// A catalog price: Pilo resolves the product, its revision, the provider price and the amount. Or checkoutLink.
