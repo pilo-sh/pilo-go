@@ -15,11 +15,12 @@ import (
 )
 
 const (
-	sessionTokenHeader   = "X-Session-Token"
-	clientIPHeader       = "X-Client-Ip"
-	requestIDHeader      = "X-Request-Id"
-	idempotencyKeyHeader = "Idempotency-Key"
-	jsonContentType      = "application/json"
+	sessionTokenHeader    = "X-Session-Token"
+	clientIPHeader        = "X-Client-Ip"
+	clientUserAgentHeader = "X-Client-User-Agent"
+	requestIDHeader       = "X-Request-Id"
+	idempotencyKeyHeader  = "Idempotency-Key"
+	jsonContentType       = "application/json"
 	// maxResponseBytes bounds what is read of an answer: far above any answer of the API.
 	maxResponseBytes = 16 << 20
 )
@@ -116,6 +117,9 @@ func (c *Client) do(ctx context.Context, method, route string, pathValues []stri
 	}
 	if options.clientIP != "" {
 		request.Header.Set(clientIPHeader, options.clientIP)
+	}
+	if options.clientUA != "" {
+		request.Header.Set(clientUserAgentHeader, options.clientUA)
 	}
 	if options.requestID != "" {
 		request.Header.Set(requestIDHeader, options.requestID)

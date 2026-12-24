@@ -65,6 +65,7 @@ func NewClient(baseURL, apiKey string, opts ...ClientOption) (*Client, error) {
 type requestOptions struct {
 	sessionToken   string
 	clientIP       string
+	clientUA       string
 	requestID      string
 	idempotencyKey string
 	limit          int
@@ -85,6 +86,13 @@ func WithSessionToken(token string) RequestOption {
 // and trusts it because the request carries a valid API key.
 func WithClientIP(ip string) RequestOption {
 	return func(o *requestOptions) { o.clientIP = ip }
+}
+
+// WithClientUserAgent gives the visitor's user agent (sent in x-client-user-agent) on the calls
+// that open a session: the person sees it as the session's browser and system
+// (Account.ListSessions).
+func WithClientUserAgent(userAgent string) RequestOption {
+	return func(o *requestOptions) { o.clientUA = userAgent }
 }
 
 // WithRequestID sends a correlation id of yours (x-request-id): Pilo returns it in its answers,

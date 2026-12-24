@@ -708,6 +708,15 @@ Both SDKs are tested against the same vectors (`sdks/*/testdata/webhook-vectors.
 - **Health checks** (`/health/*`) and the **payment providers' webhooks** (`/v1/billing/webhooks/*`), which no application calls with a key.
 - **Retries and caching**: one method is one request (`paginate` / `pilo.ForEachPage` make one request per page).
 
+## Changes in 0.12
+
+Additions only (ADR-028, #494), released with the rest of the account security work:
+
+- **How a session was opened**: `Session` (from `auth.getSession`) gains `authenticatedAt`, `methods`, `twoFactorAt`, `mfa` and `amr`. Compare `twoFactorAt` with your own limit to ask for a recent second step. A session opened before this release has no `methods` and `mfa` false.
+- **Session lifetimes** are identity settings of the application (admin API): `idleDays`, `maxDays`, `extendAfterHours`.
+- **The person's sessions**: `account.listSessions`, `account.revokeSession(sessionId)`, `account.revokeOtherSessions` (Go: `client.Account.ListSessions`…). Forward `X-Client-User-Agent` on the calls that open a session to see the device.
+- **`session.revoked`**, a new webhook event: end your own sessions or tokens on it. Ending the sessions on a new password reset, regenerated recovery codes or an admin turning two-factor off is new.
+
 ## Changes in 0.11
 
 Additions only (#490):

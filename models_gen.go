@@ -259,6 +259,29 @@ type Member struct {
 	JoinedAt time.Time `json:"joinedAt"`
 }
 
+// MySession is a model of the runtime API.
+type MySession struct {
+	ID string `json:"id"`
+	// The session of this request.
+	Current   bool      `json:"current"`
+	CreatedAt time.Time `json:"createdAt"`
+	// Its last use, known to the identity settings' `sessions.extendAfterHours` (24 hours by default).
+	LastActiveAt time.Time `json:"lastActiveAt"`
+	// When it ends if it is not used again, under the current lifetimes.
+	ExpiresAt time.Time `json:"expiresAt"`
+	// A second factor was proven for it.
+	Mfa bool `json:"mfa"`
+	// The network of the visitor address forwarded when it opened (/24 for IPv4, /48 for IPv6); never the address. null when none was forwarded.
+	ApproximateAddress *string `json:"approximateAddress"`
+	// Read from the `X-Client-User-Agent` forwarded when it opened; null where it names nothing known.
+	Device MySessionDevice `json:"device"`
+}
+
+type MySessionDevice struct {
+	Browser *string `json:"browser"`
+	Os      *string `json:"os"`
+}
+
 // OAuthProvider is a model of the runtime API.
 type OAuthProvider struct {
 	Provider string `json:"provider"`
@@ -486,8 +509,19 @@ type Role struct {
 
 // Session is a model of the runtime API.
 type Session struct {
-	ID        string    `json:"id"`
+	ID string `json:"id"`
+	// When the session ends if it is not used again. Use pushes it further, within the lifetimes of the identity settings.
 	ExpiresAt time.Time `json:"expiresAt"`
+	// When the person proved who they are to open this session. A session opened before Pilo recorded it gives its creation.
+	AuthenticatedAt time.Time `json:"authenticatedAt"`
+	// How, in RFC 8176 values: `pwd` password, `otp` code (authenticator application or emailed), `hwk` passkey, `fed` provider, `rec` recovery code. Empty for a session opened before Pilo recorded it.
+	Methods []string `json:"methods"`
+	// When a second factor was proven for this session (at sign-in, or by turning two-factor on in it); null without one.
+	TwoFactorAt *time.Time `json:"twoFactorAt"`
+	// `twoFactorAt` is not null.
+	Mfa bool `json:"mfa"`
+	// `methods`, plus `mfa` when two factors were proven (RFC 8176).
+	Amr []string `json:"amr"`
 }
 
 // SignInMethods is a model of the runtime API.
@@ -679,6 +713,11 @@ type AccountStartEmailChangeParams struct {
 // AccountVerifyEmailChangeParams is the input of AccountService.VerifyEmailChange.
 type AccountVerifyEmailChangeParams struct {
 	Code string `json:"code"`
+}
+
+// AccountListSessionsResponse is the answer of AccountService.ListSessions.
+type AccountListSessionsResponse struct {
+	Sessions []MySession `json:"sessions"`
 }
 
 // AccountDeleteParams is the input of AccountService.Delete.

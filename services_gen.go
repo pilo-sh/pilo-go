@@ -381,6 +381,43 @@ func (s *AccountService) VerifyEmailChange(ctx context.Context, params AccountVe
 	return &out, nil
 }
 
+// ListSessions: the signed-in person’s open sessions.
+//
+// Newest first, the session of this request marked `current`. Each gives its approximate network and device, never its token nor the full address (ADR-028 § 4).
+//
+// GET /v1/me/sessions. Scope: users.act. Requires WithSessionToken.
+//
+// Errors: 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE.
+func (s *AccountService) ListSessions(ctx context.Context, opts ...RequestOption) (*AccountListSessionsResponse, error) {
+	var out AccountListSessionsResponse
+	if err := s.client.do(ctx, http.MethodGet, "/v1/me/sessions", nil, nil, nil, &out, opts, !needsClientIP); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// RevokeSession: end one of the person’s sessions.
+//
+// Ends a session of the signed-in person, the current one included. Its holder is signed out at its next request, and the application’s endpoints receive `session.revoked` with the reason `revoked`. Another person’s session answers 404 exactly like an unknown one.
+//
+// DELETE /v1/me/sessions/{sessionId}. Scope: users.act. Requires WithSessionToken.
+//
+// Errors: 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE; 404 SESSION_NOT_FOUND.
+func (s *AccountService) RevokeSession(ctx context.Context, sessionID string, opts ...RequestOption) error {
+	return s.client.do(ctx, http.MethodDelete, "/v1/me/sessions/{sessionId}", []string{sessionID}, nil, nil, nil, opts, !needsClientIP)
+}
+
+// RevokeOtherSessions: end every other session of the person.
+//
+// Keeps the session of this request. The application’s endpoints receive `session.revoked` with the reason `revoked`. Succeeds as well when there is no other session.
+//
+// POST /v1/me/sessions/revoke-others. Scope: users.act. Requires WithSessionToken.
+//
+// Errors: 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE.
+func (s *AccountService) RevokeOtherSessions(ctx context.Context, opts ...RequestOption) error {
+	return s.client.do(ctx, http.MethodPost, "/v1/me/sessions/revoke-others", nil, nil, nil, nil, opts, !needsClientIP)
+}
+
 // Delete: delete the own account.
 //
 // Needs the current password (`INVALID_CURRENT_PASSWORD`, `TOO_MANY_ATTEMPTS` and `PASSWORD_NOT_SET` as for the password change). Deletes the account, its sessions and sign-in methods: its address can sign up again. Its PERSONAL organization is deleted (`organization.deleted`), it leaves the other organizations (`member.removed`, with the person as actor) and its pending access requests are cancelled. Nothing else is cascaded: refused with 409 `ACCOUNT_OWNS_ORGANIZATIONS` while the account owns a TEAM organization, and 409 `ACCOUNT_HAS_ACTIVE_SUBSCRIPTIONS` while one of its organizations has a running paid subscription; `details.organizations` lists the organizations that block (`id`, `kind`, `name`, null for a PERSONAL one).

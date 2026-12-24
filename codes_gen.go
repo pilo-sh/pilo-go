@@ -84,6 +84,7 @@ const (
 	CodeResetTokenInvalid               = "RESET_TOKEN_INVALID"
 	CodeRoleNotFound                    = "ROLE_NOT_FOUND"
 	CodeSessionInvalid                  = "SESSION_INVALID"
+	CodeSessionNotFound                 = "SESSION_NOT_FOUND"
 	CodeSessionRequired                 = "SESSION_REQUIRED"
 	CodeSignInMethodAlreadyLinked       = "SIGN_IN_METHOD_ALREADY_LINKED"
 	CodeSignInMethodNotLinked           = "SIGN_IN_METHOD_NOT_LINKED"
