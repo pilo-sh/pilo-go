@@ -242,7 +242,7 @@ func (s *AuthService) CompleteOAuth(ctx context.Context, provider string, params
 
 // GetSession: « Who is this session token, with which access ».
 //
-// Checked on every request by the BFF. `SESSION_INVALID` when unknown, revoked or expired.
+// Checked on every request by the BFF. `SESSION_INVALID` when unknown, revoked or expired. `account.earlyAccess` is read again at each call.
 //
 // GET /v1/auth/session. Scope: users.act. Requires WithSessionToken.
 //

@@ -44,8 +44,11 @@ type Account struct {
 	// One of: GRANTED, WAITLIST.
 	Access string `json:"access"`
 	// Whether two-factor authentication is on: every sign-in of the account then needs a second step.
-	TwoFactor bool      `json:"twoFactor"`
-	CreatedAt time.Time `json:"createdAt"`
+	TwoFactor bool `json:"twoFactor"`
+	// Where the account’s address stands in early access: `invited` (an admin invited its request), `pending` (a request not invited yet), null without a request or while the address is not verified. Read again at each call. Only on the sign-in responses and `GET /v1/auth/session`; absent elsewhere.
+	// One of: pending, invited.
+	EarlyAccess *string   `json:"earlyAccess,omitempty"`
+	CreatedAt   time.Time `json:"createdAt"`
 }
 
 // Allocation is a model of the runtime API.
