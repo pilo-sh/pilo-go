@@ -648,11 +648,11 @@ func (s *OrganizationsService) Get(ctx context.Context, organizationID string, o
 
 // Delete: delete an organization (organization.delete).
 //
-// Logical deletion: the organization disappears for every member.
+// Logical deletion: the organization disappears for every member. Refused with 409 `ORGANIZATION_HAS_ACTIVE_SUBSCRIPTIONS` while it has a running paid subscription; a past one-time purchase does not block.
 //
 // DELETE /v1/organizations/{organizationId}. Scope: users.act. Requires WithSessionToken.
 //
-// Errors: 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 ORGANIZATION_NOT_FOUND.
+// Errors: 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 ORGANIZATION_NOT_FOUND; 409 ORGANIZATION_HAS_ACTIVE_SUBSCRIPTIONS.
 func (s *OrganizationsService) Delete(ctx context.Context, organizationID string, opts ...RequestOption) error {
 	return s.client.do(ctx, http.MethodDelete, "/v1/organizations/{organizationId}", []string{organizationID}, nil, nil, nil, opts, !needsClientIP)
 }
