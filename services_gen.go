@@ -1722,6 +1722,21 @@ func (s *BillingService) CancelSubscription(ctx context.Context, organizationID 
 	return &out, nil
 }
 
+// ResumeSubscription: keep a paid subscription set to end at the end of its period.
+//
+// Undoes a cancellation at the end of the period, made here or in the customer portal: asked to the provider first, then the subscription renews again (`cancelAtPeriodEnd` turns false once the provider confirms). 400 when it is not set to end or has ended. Accepted, not yet effective.
+//
+// POST /v1/organizations/{organizationId}/billing/subscriptions/{subscriptionId}/resume. Scope: billing.manage. Requires WithSessionToken.
+//
+// Errors: 400 INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 ACCESS_PENDING, FORBIDDEN, INSUFFICIENT_SCOPE; 404 ORGANIZATION_NOT_FOUND, SUBSCRIPTION_NOT_FOUND; 502 PROVIDER_UNAVAILABLE.
+func (s *BillingService) ResumeSubscription(ctx context.Context, organizationID string, subscriptionID string, opts ...RequestOption) (*BillingSubscription, error) {
+	var out BillingSubscription
+	if err := s.client.do(ctx, http.MethodPost, "/v1/organizations/{organizationId}/billing/subscriptions/{subscriptionId}/resume", []string{organizationID, subscriptionID}, nil, nil, &out, opts, !needsClientIP); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // OpenPortal: open the provider's customer portal.
 //
 // Returns a short-lived URL. What the customer does there reaches Pilo as provider events; coming back changes nothing by itself.
