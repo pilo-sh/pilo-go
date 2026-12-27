@@ -93,6 +93,8 @@ type BillingSubscription struct {
 	// End of the last period paid.
 	CurrentPeriodEnd  time.Time `json:"currentPeriodEnd"`
 	CancelAtPeriodEnd bool      `json:"cancelAtPeriodEnd"`
+	// Why it is canceled, said here or in the customer portal; null otherwise or once it renews again.
+	Cancellation *BillingSubscriptionCancellation `json:"cancellation"`
 	// One of: USER_CANCELLED, PAYMENT_FAILURE, PROVIDER_CANCELLED.
 	EndReason *string    `json:"endReason"`
 	EndedAt   *time.Time `json:"endedAt"`
@@ -109,6 +111,12 @@ type BillingSubscriptionPendingChange struct {
 	// One of: IMMEDIATE, NEXT_PERIOD.
 	Effective   string    `json:"effective"`
 	RequestedAt time.Time `json:"requestedAt"`
+}
+
+type BillingSubscriptionCancellation struct {
+	// One of: TOO_EXPENSIVE, MISSING_FEATURES, SWITCHED_SERVICE, UNUSED, CUSTOMER_SERVICE, LOW_QUALITY, TOO_COMPLEX, OTHER.
+	Reason  *string `json:"reason"`
+	Comment *string `json:"comment"`
 }
 
 type BillingSubscriptionDiscount struct {
@@ -552,7 +560,9 @@ type Subscription struct {
 	CurrentPeriod Period                     `json:"currentPeriod"`
 	PendingChange *SubscriptionPendingChange `json:"pendingChange"`
 	CanceledAt    *time.Time                 `json:"canceledAt"`
-	EndsAt        *time.Time                 `json:"endsAt"`
+	// Why it was canceled, when said; null otherwise or once resumed.
+	Cancellation *SubscriptionCancellation `json:"cancellation"`
+	EndsAt       *time.Time                `json:"endsAt"`
 	// End of the free trial it started with (its first period); null: none.
 	TrialEndsAt *time.Time `json:"trialEndsAt"`
 }
@@ -564,6 +574,12 @@ type SubscriptionPendingChange struct {
 	Price       Price      `json:"price"`
 	Quantity    int64      `json:"quantity"`
 	EffectiveAt time.Time  `json:"effectiveAt"`
+}
+
+type SubscriptionCancellation struct {
+	// One of: TOO_EXPENSIVE, MISSING_FEATURES, SWITCHED_SERVICE, UNUSED, CUSTOMER_SERVICE, LOW_QUALITY, TOO_COMPLEX, OTHER.
+	Reason  *string `json:"reason"`
+	Comment *string `json:"comment"`
 }
 
 // TwoFactorAuthenticated is a model of the runtime API.
@@ -1310,6 +1326,11 @@ type BillingChangeSubscriptionParams struct {
 type BillingCancelSubscriptionParams struct {
 	// true: rights stay until the end of the paid period; false: ends as soon as the provider confirms. Defaults to the instance cancellation timing.
 	AtPeriodEnd *bool `json:"atPeriodEnd,omitempty"`
+	// Why (#533), passed on to the payment provider.
+	// One of: TOO_EXPENSIVE, MISSING_FEATURES, SWITCHED_SERVICE, UNUSED, CUSTOMER_SERVICE, LOW_QUALITY, TOO_COMPLEX, OTHER.
+	Reason *string `json:"reason,omitempty"`
+	// Free text about why.
+	Comment *string `json:"comment,omitempty"`
 }
 
 // BillingOpenPortalResponse is the answer of BillingService.OpenPortal.
