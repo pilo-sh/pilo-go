@@ -21,6 +21,7 @@ type Client struct {
 	Account            *AccountService
 	EarlyAccess        *EarlyAccessService
 	Contact            *ContactService
+	Emails             *EmailsService
 	Organizations      *OrganizationsService
 	Invitations        *InvitationsService
 	Directory          *DirectoryService
@@ -37,6 +38,7 @@ func (c *Client) bindServices() {
 	c.Account = &AccountService{client: c}
 	c.EarlyAccess = &EarlyAccessService{client: c}
 	c.Contact = &ContactService{client: c}
+	c.Emails = &EmailsService{client: c}
 	c.Organizations = &OrganizationsService{client: c}
 	c.Invitations = &InvitationsService{client: c}
 	c.Directory = &DirectoryService{client: c}
@@ -487,11 +489,11 @@ func (s *AccountService) UnlinkProvider(ctx context.Context, provider string, pa
 
 // StartTwoFactorSetup: start turning two-factor authentication on: a secret for an authenticator application.
 //
-// Needs the current password (`INVALID_CURRENT_PASSWORD`, `TOO_MANY_ATTEMPTS` as for the password change). Answers the secret and its `otpauth://` URL (TOTP: SHA-1, 6 digits, 30 seconds; issuer: the application’s name, label: the account’s address) to draw as a QR code on your side. Two-factor is **not** on yet: it is once a first code is given to `POST /v1/me/two-factor/enable`. Asking again replaces the pending secret. `TWO_FACTOR_ALREADY_ENABLED` (409): turn it off first. `PASSWORD_NOT_SET` (409): the account signs in with a provider only; two-factor needs a password, which a password reset sets.
+// An account with a password gives it: `currentPassword` (`CURRENT_PASSWORD_REQUIRED` 400 without it; `INVALID_CURRENT_PASSWORD` and `TOO_MANY_ATTEMPTS` as for the password change). An account that signs in with providers only has none: its session must come from a sign-in of the last 10 minutes, by any method (`session.recent` of `GET /v1/auth/session`), or the route answers `REAUTHENTICATION_REQUIRED` (403, `details.maxAgeSeconds`) and the person signs in again before retrying. Answers the secret and its `otpauth://` URL (TOTP: SHA-1, 6 digits, 30 seconds; issuer: the application’s name, label: the account’s address) to draw as a QR code on your side. Two-factor is **not** on yet: it is once a first code is given to `POST /v1/me/two-factor/enable`. Asking again replaces the pending secret. `TWO_FACTOR_ALREADY_ENABLED` (409): turn it off first.
 //
 // POST /v1/me/two-factor/setup. Scope: users.act. Requires WithSessionToken and WithClientIP.
 //
-// Errors: 400 CLIENT_IP_REQUIRED, INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE, INVALID_CURRENT_PASSWORD; 409 PASSWORD_NOT_SET, TWO_FACTOR_ALREADY_ENABLED; 429 RATE_LIMITED, TOO_MANY_ATTEMPTS.
+// Errors: 400 CLIENT_IP_REQUIRED, CURRENT_PASSWORD_REQUIRED, INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE, INVALID_CURRENT_PASSWORD, REAUTHENTICATION_REQUIRED; 409 TWO_FACTOR_ALREADY_ENABLED; 429 RATE_LIMITED, TOO_MANY_ATTEMPTS.
 func (s *AccountService) StartTwoFactorSetup(ctx context.Context, params AccountStartTwoFactorSetupParams, opts ...RequestOption) (*TwoFactorSetup, error) {
 	var out TwoFactorSetup
 	if err := s.client.do(ctx, http.MethodPost, "/v1/me/two-factor/setup", nil, nil, params, &out, opts, needsClientIP); err != nil {
@@ -517,11 +519,11 @@ func (s *AccountService) EnableTwoFactor(ctx context.Context, params AccountEnab
 
 // RegenerateRecoveryCodes: replace the recovery codes.
 //
-// Needs the current password (`INVALID_CURRENT_PASSWORD`, `TOO_MANY_ATTEMPTS` and `PASSWORD_NOT_SET` as for the password change). Answers ten new recovery codes, shown now only; the previous ones stop working. `TWO_FACTOR_NOT_ENABLED` (409).
+// An account with a password gives it: `currentPassword` (`CURRENT_PASSWORD_REQUIRED` 400 without it; `INVALID_CURRENT_PASSWORD` and `TOO_MANY_ATTEMPTS` as for the password change). An account that signs in with providers only has none: its session must come from a sign-in of the last 10 minutes, by any method (`session.recent` of `GET /v1/auth/session`), or the route answers `REAUTHENTICATION_REQUIRED` (403, `details.maxAgeSeconds`) and the person signs in again before retrying. Answers ten new recovery codes, shown now only; the previous ones stop working. `TWO_FACTOR_NOT_ENABLED` (409).
 //
 // POST /v1/me/two-factor/recovery-codes. Scope: users.act. Requires WithSessionToken and WithClientIP.
 //
-// Errors: 400 CLIENT_IP_REQUIRED, INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE, INVALID_CURRENT_PASSWORD; 409 PASSWORD_NOT_SET, TWO_FACTOR_NOT_ENABLED; 429 RATE_LIMITED, TOO_MANY_ATTEMPTS.
+// Errors: 400 CLIENT_IP_REQUIRED, CURRENT_PASSWORD_REQUIRED, INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE, INVALID_CURRENT_PASSWORD, REAUTHENTICATION_REQUIRED; 409 TWO_FACTOR_NOT_ENABLED; 429 RATE_LIMITED, TOO_MANY_ATTEMPTS.
 func (s *AccountService) RegenerateRecoveryCodes(ctx context.Context, params AccountRegenerateRecoveryCodesParams, opts ...RequestOption) (*RecoveryCodes, error) {
 	var out RecoveryCodes
 	if err := s.client.do(ctx, http.MethodPost, "/v1/me/two-factor/recovery-codes", nil, nil, params, &out, opts, needsClientIP); err != nil {
@@ -532,11 +534,11 @@ func (s *AccountService) RegenerateRecoveryCodes(ctx context.Context, params Acc
 
 // DisableTwoFactor: turn two-factor authentication off.
 //
-// Needs the current password (`INVALID_CURRENT_PASSWORD`, `TOO_MANY_ATTEMPTS` and `PASSWORD_NOT_SET` as for the password change) **and** the second factor: either `code` (the authenticator application’s) or `recoveryCode`. The secret and the recovery codes are removed and the account signs in with its first step alone. The person’s other sessions end, the session used stays valid, and the account’s address is told by email. `INVALID_CODE` (400) carries `details.remainingAttempts`; 5 wrong codes lock the account’s two-factor checks for 15 minutes (`TOO_MANY_ATTEMPTS`, `retryAfter`). `TWO_FACTOR_NOT_ENABLED` (409). Counted per visitor address (`429` with `retryAfter`).
+// An account with a password gives it: `currentPassword` (`CURRENT_PASSWORD_REQUIRED` 400 without it; `INVALID_CURRENT_PASSWORD` and `TOO_MANY_ATTEMPTS` as for the password change). An account that signs in with providers only has none: its session must come from a sign-in of the last 10 minutes, by any method (`session.recent` of `GET /v1/auth/session`), or the route answers `REAUTHENTICATION_REQUIRED` (403, `details.maxAgeSeconds`) and the person signs in again before retrying. It also needs the second factor: either `code` (the authenticator application’s) or `recoveryCode`. The secret and the recovery codes are removed and the account signs in with its first step alone. The person’s other sessions end, the session used stays valid, and the account’s address is told by email. `INVALID_CODE` (400) carries `details.remainingAttempts`; 5 wrong codes lock the account’s two-factor checks for 15 minutes (`TOO_MANY_ATTEMPTS`, `retryAfter`). `TWO_FACTOR_NOT_ENABLED` (409). Counted per visitor address (`429` with `retryAfter`).
 //
 // POST /v1/me/two-factor/disable. Scope: users.act. Requires WithSessionToken and WithClientIP.
 //
-// Errors: 400 CLIENT_IP_REQUIRED, INVALID_CODE, INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE, INVALID_CURRENT_PASSWORD; 409 PASSWORD_NOT_SET, TWO_FACTOR_NOT_ENABLED; 429 RATE_LIMITED, TOO_MANY_ATTEMPTS.
+// Errors: 400 CLIENT_IP_REQUIRED, CURRENT_PASSWORD_REQUIRED, INVALID_CODE, INVALID_REQUEST; 401 SESSION_INVALID, SESSION_REQUIRED, UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE, INVALID_CURRENT_PASSWORD, REAUTHENTICATION_REQUIRED; 409 TWO_FACTOR_NOT_ENABLED; 429 RATE_LIMITED, TOO_MANY_ATTEMPTS.
 func (s *AccountService) DisableTwoFactor(ctx context.Context, params AccountDisableTwoFactorParams, opts ...RequestOption) error {
 	return s.client.do(ctx, http.MethodPost, "/v1/me/two-factor/disable", nil, nil, params, nil, opts, needsClientIP)
 }
@@ -594,6 +596,22 @@ func (s *ContactService) Send(ctx context.Context, params ContactSendParams, opt
 		return nil, err
 	}
 	return &out, nil
+}
+
+// EmailsService holds the emails operations of the runtime API.
+type EmailsService struct {
+	client *Client
+}
+
+// Send: send an email your application wrote, to one person.
+//
+// It leaves from the address of the email settings. `202` means queued: delivery is retried for about an hour. The content is sent as it is, without template. Calling twice sends twice. At most 30 an hour to one address, 500 an hour for one key and 1,000 an hour for the instance.
+//
+// POST /v1/emails. Scope: emails.send.
+//
+// Errors: 400 INVALID_REQUEST; 401 UNAUTHENTICATED; 403 INSUFFICIENT_SCOPE; 422 EMAIL_NOT_CONFIGURED; 429 RATE_LIMITED.
+func (s *EmailsService) Send(ctx context.Context, params EmailsSendParams, opts ...RequestOption) error {
+	return s.client.do(ctx, http.MethodPost, "/v1/emails", nil, nil, params, nil, opts, !needsClientIP)
 }
 
 // OrganizationsService holds the organizations operations of the runtime API.

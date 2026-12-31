@@ -525,6 +525,8 @@ type Session struct {
 	ExpiresAt time.Time `json:"expiresAt"`
 	// When the person proved who they are to open this session. A session opened before Pilo recorded it gives its creation.
 	AuthenticatedAt time.Time `json:"authenticatedAt"`
+	// `authenticatedAt` is less than 10 minutes old: an account without a password can change its two-factor authentication with this session. Otherwise those changes answer `REAUTHENTICATION_REQUIRED` and the person signs in again.
+	Recent bool `json:"recent"`
 	// How, in RFC 8176 values: `pwd` password, `otp` code (authenticator application or emailed), `hwk` passkey, `fed` provider, `rec` recovery code. Empty for a session opened before Pilo recorded it.
 	Methods []string `json:"methods"`
 	// When a second factor was proven for this session (at sign-in, or by turning two-factor on in it); null without one.
@@ -777,8 +779,8 @@ type AccountUnlinkProviderParams struct {
 
 // AccountStartTwoFactorSetupParams is the input of AccountService.StartTwoFactorSetup.
 type AccountStartTwoFactorSetupParams struct {
-	// The password the person signs in with today.
-	CurrentPassword string `json:"currentPassword"`
+	// The password the person signs in with today: required when the account has one (`CURRENT_PASSWORD_REQUIRED`), ignored otherwise.
+	CurrentPassword *string `json:"currentPassword,omitempty"`
 }
 
 // AccountEnableTwoFactorParams is the input of AccountService.EnableTwoFactor.
@@ -789,14 +791,14 @@ type AccountEnableTwoFactorParams struct {
 
 // AccountRegenerateRecoveryCodesParams is the input of AccountService.RegenerateRecoveryCodes.
 type AccountRegenerateRecoveryCodesParams struct {
-	// The password the person signs in with today.
-	CurrentPassword string `json:"currentPassword"`
+	// The password the person signs in with today: required when the account has one (`CURRENT_PASSWORD_REQUIRED`), ignored otherwise.
+	CurrentPassword *string `json:"currentPassword,omitempty"`
 }
 
 // AccountDisableTwoFactorParams is the input of AccountService.DisableTwoFactor.
 type AccountDisableTwoFactorParams struct {
-	// The password the person signs in with today.
-	CurrentPassword string `json:"currentPassword"`
+	// The password the person signs in with today: required when the account has one (`CURRENT_PASSWORD_REQUIRED`), ignored otherwise.
+	CurrentPassword *string `json:"currentPassword,omitempty"`
 	// The 6-digit code the authenticator application shows now.
 	Code *string `json:"code,omitempty"`
 	// One of the account’s recovery codes, with or without its hyphen: spent by its use.
@@ -836,6 +838,17 @@ type ContactSendParams struct {
 type ContactSendResponse struct {
 	ID        string    `json:"id"`
 	CreatedAt time.Time `json:"createdAt"`
+}
+
+// EmailsSendParams is the input of EmailsService.Send.
+type EmailsSendParams struct {
+	// One person.
+	To      string `json:"to"`
+	Subject string `json:"subject"`
+	// Shown by mail programs without HTML.
+	Text string `json:"text"`
+	// Sent as it is: escape what people typed.
+	Html string `json:"html"`
 }
 
 // OrganizationsListResponse is the answer of OrganizationsService.List.

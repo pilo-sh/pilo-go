@@ -85,6 +85,7 @@ usage                reportEvent getCredits getCreditBalance getUsage reserveCre
                      getReservation settleReservation releaseReservation
 earlyAccess          request describe
 contact              send
+emails               send
 ```
 
 Arguments are, in order: the identifiers of the path, the body, the query, then the call's options. The names are the contract's: each operation's `operationId` is `<resource>.<method>` (`organizations.listMembers`), and the models are its named schemas (`Organization`, `Member`, `Role`, `Invitation`, `Account`, `Session`, `PageInfo`…).
@@ -282,25 +283,27 @@ if errors.As(err, &apiErr) && apiErr.Code == pilo.CodeLastSignInMethod {
 
 ### Two-factor authentication
 
-A person adds a second step to their sign-ins: a code of an authenticator application (TOTP), or one of ten recovery codes. Turning it on takes the session and the current password, then a first code.
+A person adds a second step to their sign-ins: a code of an authenticator application (TOTP), or one of ten recovery codes. Turning it on takes the session and the current password, then a first code. An account without a password (a provider only) gives no password: its session must come from a sign-in of the last 10 minutes (`session.recent`), or the call answers `REAUTHENTICATION_REQUIRED` and the person signs in again.
 
 ```ts
 const as = { sessionToken: session.token, clientIp: ip };
+// The password of an account that has one; an account without one sends nothing (#32).
+const proof = methods.password ? { currentPassword } : {};
 
 // 1. A secret for the authenticator application. Draw `otpauthUrl` as a QR code yourself (it
 //    holds the secret: never send it to a third party) and show `secret` for manual entry.
-const { secret, otpauthUrl } = await pilo.account.startTwoFactorSetup({ currentPassword }, as);
+const { secret, otpauthUrl } = await pilo.account.startTwoFactorSetup(proof, as);
 
 // 2. A first code turns it on. Show the ten recovery codes now: they are never shown again.
 const { recoveryCodes } = await pilo.account.enableTwoFactor({ code: '123456' }, as);
 // The person's other sessions ended; account.twoFactor is now true.
 
 // New recovery codes (the previous ones stop working).
-const fresh = await pilo.account.regenerateRecoveryCodes({ currentPassword }, as);
+const fresh = await pilo.account.regenerateRecoveryCodes(proof, as);
 
-// Off: the password and the second factor, a code or a recovery code.
-await pilo.account.disableTwoFactor({ currentPassword, code: '123456' }, as);
-await pilo.account.disableTwoFactor({ currentPassword, recoveryCode: 'K7M2Q-9XWPA' }, as);
+// Off: the password (or a recent sign-in) and the second factor, a code or a recovery code.
+await pilo.account.disableTwoFactor({ ...proof, code: '123456' }, as);
+await pilo.account.disableTwoFactor({ ...proof, recoveryCode: 'K7M2Q-9XWPA' }, as);
 ```
 
 Signing in then takes two calls. The first one is refused with `TWO_FACTOR_REQUIRED` and opens no session; its `details` carry the pending token of the second one.
@@ -363,7 +366,7 @@ if errors.As(err, &apiErr) && apiErr.Code == pilo.CodeTwoFactorRequired {
 - The same refusal comes from `auth.completeOAuth` (a provider's return) and from `auth.completePasswordReset`: there, the new password **is** set and the link spent, and the sign-in still needs its second step. Handle `TWO_FACTOR_REQUIRED` wherever you handle a sign-in.
 - The pending token opens nothing by itself, is valid 5 minutes and takes 5 wrong codes; after that, or after `TWO_FACTOR_TOKEN_INVALID`, the person signs in again. Do not log it, nor the error's `details`.
 - A code is accepted once: `INVALID_CODE` (with `details.remainingAttempts`) also answers a code that was already used. 5 wrong codes lock the account's two-factor checks for 15 minutes (`TOO_MANY_ATTEMPTS`, `retryAfter`).
-- An account that signs in with a provider only has no password (`PASSWORD_NOT_SET`): it sets one with the password reset before turning two-factor on.
+- An account that signs in with a provider only has no password: `startTwoFactorSetup`, `regenerateRecoveryCodes` and `disableTwoFactor` take a session opened less than 10 minutes ago instead. Read `session.recent` (`auth.getSession`; Go: `Session.Recent`) to sign the person in again before showing the QR code; a late call answers `403 REAUTHENTICATION_REQUIRED` with `details.maxAgeSeconds`. An account with a password that leaves `currentPassword` out gets `400 CURRENT_PASSWORD_REQUIRED`.
 - A person who lost their device uses a recovery code. Without one, an admin of the application turns their two-factor off in the console; the SDKs do not cover the admin API.
 
 ### OAuth (GitHub, Google…)
@@ -707,6 +710,17 @@ Both SDKs are tested against the same vectors (`sdks/*/testdata/webhook-vectors.
 - **The operator API** (`/v1/operator/*`): for an operator serving several applications from one instance (docs/DEPLOY.md → Operator API).
 - **Health checks** (`/health/*`) and the **payment providers' webhooks** (`/v1/billing/webhooks/*`), which no application calls with a key.
 - **Retries and caching**: one method is one request (`paginate` / `pilo.ForEachPage` make one request per page).
+
+## Changes in 0.15
+
+- **Two-factor for accounts without a password** (#32): `currentPassword` is optional in `startTwoFactorSetup`, `regenerateRecoveryCodes` and `disableTwoFactor`. An account with a password still gives it (`CURRENT_PASSWORD_REQUIRED` otherwise); one without needs a session opened less than 10 minutes ago (`REAUTHENTICATION_REQUIRED`, `details.maxAgeSeconds`). `Session` gains `recent`. New error codes: `REAUTHENTICATION_REQUIRED`, and `CURRENT_PASSWORD_REQUIRED` on these calls (Go: `pilo.CodeReauthenticationRequired`).
+- **Go**: `CurrentPassword` of `AccountStartTwoFactorSetupParams`, `AccountRegenerateRecoveryCodesParams` and `AccountDisableTwoFactorParams` becomes a `*string` (`pilo.Ptr(current)`). This is the only change to update in existing code.
+
+## Changes in 0.14
+
+Additions only:
+
+- **Emails your application writes**: `emails.send({ to, subject, text, html })` (Go: `client.Emails.Send`), with a key holding `emails.send`. One recipient a call; the call answers nothing (`202`), and calling twice sends twice.
 
 ## Changes in 0.12
 
